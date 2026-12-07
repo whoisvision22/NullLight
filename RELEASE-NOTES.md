@@ -1,3 +1,13 @@
+# v0.2.17 – Kompakter arbeiten und Geräte leichter finden
+
+- Visualizer mit kleiner, mittlerer oder großer Höhe, einer Zoom-Leiste und aufklappbarem Ansicht-Menü. Einpassen richtet die Kamera auf die platzierten Geräte aus; dieselbe Kamera bleibt beim Reiterwechsel erhalten.
+- Perform zeigt kompakte Szenentasten direkt unter der Vorschau. Master lässt sich reduzieren; Banks bleiben darunter. Aktuelle Szene, nächster Schritt und Restzeit stehen gemeinsam im Master. Vorschau und aktive Ausgabe sind klar beschriftet.
+- Suche nach Gerätenamen, Gruppen und Adressen; Filter für Geräteart und Platzierung. Kompakte Listen statt großer Kacheln, getrennte Symbol- und Namensspalten.
+- Aufbau: Shift und Ziehen wählt mehrere Geräte mit einem Rahmen aus. Ausgewählte Geräte lassen sich gemeinsam verschieben; ihre Abstände bleiben erhalten. Mittelpunkt-Abstände sind in Metern einstellbar. Positionen können pro Aufbau gesperrt werden.
+- Gemeinsamer Eigenschaftenbereich für Höhe, XYZ-Drehung und Pixelbar-Abmessungen. Überlagerte Symbole können gezielt aus einer Liste ausgewählt werden. Geräte werden dafür nicht automatisch verschoben.
+- LED-Studio mit Effekt-Favoriten, Streifennummern, Richtungshinweis und Erklärungen für Geschwindigkeit und Dichte. Betrachtete Bar und am Effekt beteiligte Bars werden getrennt erklärt. Abgeschlossene Hinweise lassen sich schließen.
+- Einheitliche Aktionen für Step und Szene, Anzeige ungespeicherter Step-Änderungen. Arbeitsansicht, Favoriten und Positionssperren werden lokal gespeichert, getrennt von Show-Dateien.
+
 # v0.2.16 – Übersichtlicher LED-Visualizer mit 180 echten Pixeln
 
 - Neuer LED-Bereich: kompakte Bar-Liste, ein SVG-Visualizer mit Aufbaukarte, Effektwahl und separates Speichern.
