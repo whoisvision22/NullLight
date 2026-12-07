@@ -157,10 +157,14 @@ module ArtNet
   end
 
   class Sender
-    def initialize
+    ZERO_FRAME = Array.new(512, 0).freeze
+
+    def initialize(ola: nil)
       @lock = Mutex.new
+      @ola = ola
       @channels = Array.new(512, 0)
       @pixel_frames = {}
+      @blackout = false
       @enabled = false
       @count = 0
       @sequence = 0
@@ -168,14 +172,23 @@ module ArtNet
       @last_frame = 0
       @last_reply = 0
       @subscriptions = {}
+      @sent_addresses = {}
       @inputs = {}
       @received = 0
       @mapping = ArtNet.mapping(nil)
     end
 
     def status_unlocked
-      { enabled: @enabled, subscribed: @enabled && output_addresses.any? { |address| subscribed?(address) },
-        packets: @count, received: @received, subscribedUniverses: @subscriptions.select { |_, time| now - time < 10 }.keys, error: @error }
+      if @ola_universe
+        return { enabled: @enabled, subscribed: @enabled, packets: @count, received: 0,
+                 transport: 'ola', universe: @ola_universe,
+                 blackoutPending: !@ola_blackout_pending.nil?, error: @error }
+      end
+
+      subscribed = @subscriptions.select { |_, time| now - time < 10 }.keys
+      missing = @enabled ? output_addresses - subscribed : []
+      { enabled: @enabled, subscribed: @enabled && missing.empty?, packets: @count, received: @received,
+        subscribedUniverses: subscribed, missingUniverses: missing.sort, error: @error }
     end
 
     def status
@@ -187,10 +200,15 @@ module ArtNet
     end
 
     def enable(input)
+      return enable_ola(input) if input['transport'] == 'ola'
+
       config = ArtNet.config(input)
       mapping = ArtNet.mapping(input['mapping'])
       @lock.synchronize do
         stop_unlocked
+        raise IOError, @error if @ola_blackout_pending
+
+        @ola_universe = nil
         socket = UDPSocket.new
         begin
           socket.bind(config[:source], PORT)
@@ -199,9 +217,11 @@ module ArtNet
           @mapping = mapping
           @inputs = {}
           @subscriptions = {}
+          @sent_addresses = {}
           @received = 0
           @channels = Array.new(512, 0)
           @pixel_frames = {}
+          @blackout = false
           @enabled = true
           @error = nil
           @last_frame = now
@@ -217,8 +237,38 @@ module ArtNet
       end
     end
 
-    def frame(channels, pixel_frames = {})
+    def enable_ola(input)
+      raise ArgumentError, 'Lokales DMX über OLA ist auf dem Raspberry Pi verfügbar.' unless @ola
+
+      universe = input.fetch('universe')
+      raise ArgumentError, 'Ungültiges OLA-Universum.' unless universe.is_a?(Integer) && universe.between?(0, 65_535)
+
+      mapping = ArtNet.mapping(input['mapping'])
+      raise ArgumentError, 'Für lokales DMX bitte Art-Net-Mapping deaktivieren.' if mapping['artnet']['enabled']
+
+      @lock.synchronize do
+        @ola.verify_output(universe)
+        stop_unlocked
+        raise IOError, @error if @ola_blackout_pending
+
+        @ola.write(universe, ZERO_FRAME)
+        @ola_universe = universe
+        @channels = ZERO_FRAME
+        @pixel_frames = {}
+        @blackout = false
+        @mapping = mapping
+        @enabled = true
+        @error = nil
+        @count = 1
+        @last_frame = @last_ola_write = @last_ola_check = now
+        @last_ola_channels = ZERO_FRAME
+        status_unlocked
+      end
+    end
+
+    def frame(channels, pixel_frames = {}, blackout: false)
       # Validate before changing the frame buffer.
+      raise ArgumentError, 'Ungültiger Blackout-Zustand.' unless blackout == true || blackout == false
       ArtNet.dmx(channels, 0, 1)
       raise ArgumentError, 'Höchstens 32 Pixel-Universen erlaubt.' unless pixel_frames.is_a?(Hash) && pixel_frames.length <= 32
       checked = {}
@@ -229,13 +279,16 @@ module ArtNet
         checked[address.to_i] = values.dup
       end
       @lock.synchronize do
-        if @enabled
+        if @enabled && @ola_universe
+          raise ArgumentError, 'Lokales DMX über OLA unterstützt ein einzelnes Universum ohne Pixelbars.' unless checked.empty?
+        elsif @enabled
           reserved = [@config[:address], *(@mapping['artnet']['enabled'] ? @mapping['artnet']['routes'].map { |route| route['targetUniverse'] } : [])]
           raise ArgumentError, 'Pixel-Universen dürfen Hauptausgabe und Art-Net-Mapping nicht überschreiben.' unless (checked.keys & reserved).empty?
-          (@pixel_frames.keys - checked.keys).each { |address| 3.times { send_frame(Array.new(512,0),address) } if subscribed?(address) }
+          blackout_addresses(@pixel_frames.keys - checked.keys)
         end
         @pixel_frames = checked
         @channels = channels
+        @blackout = blackout
         @last_frame = now
         status_unlocked
       end
@@ -244,24 +297,48 @@ module ArtNet
     def send_frame(channels, address = @config[:address])
       @sequence = (@sequence % 255) + 1
       @socket.send(ArtNet.dmx(channels, address, @sequence), 0, @config[:target], PORT)
+      @sent_addresses[address] = true
       @count += 1
     end
 
-    def stop_unlocked
-      if @enabled && @socket
+    def blackout_addresses(addresses)
+      addresses.each do |address|
+        next unless subscribed?(address) || @sent_addresses.key?(address)
+
         begin
-          output_addresses.each do |address|
-            3.times { send_frame(Array.new(512, 0), address) } if subscribed?(address)
-          end
+          3.times { send_frame(ZERO_FRAME, address) }
+          @sent_addresses.delete(address)
         rescue SystemCallError, IOError
-          # The socket is still closed below if the network disappeared.
+          # Retry on the next blackout or stop if this universe previously received output.
         end
+      end
+    end
+
+    def stop_unlocked
+      if @enabled && @ola_universe
+        @ola_blackout_pending = @ola_universe
+        retry_ola_blackout
+      end
+      if @enabled && @socket
+        blackout_addresses(output_addresses | @sent_addresses.keys)
       end
       @socket.close if @socket && !@socket.closed?
       @socket = nil
       @enabled = false
       @pixel_frames = {}
+      @subscriptions.clear
+      @sent_addresses.clear
       @last_reply = 0
+    end
+
+    def retry_ola_blackout
+      @last_ola_blackout_attempt = now
+      @ola.write(@ola_blackout_pending, ZERO_FRAME)
+      @count += 1
+      @ola_blackout_pending = nil
+      @error = nil unless @enabled
+    rescue IOError => error
+      @error = "Ausgabe gestoppt. OLA-Blackout noch nicht bestätigt: #{error.message}"
     end
 
     def stop
@@ -279,13 +356,17 @@ module ArtNet
     def set_mapping(input)
       mapping = ArtNet.mapping(input)
       @lock.synchronize do
+        if @enabled && @ola_universe
+          raise ArgumentError, 'Für lokales DMX bitte Art-Net-Mapping deaktivieren.' if mapping['artnet']['enabled']
+
+          @mapping = mapping
+          return status_unlocked
+        end
         raise ArgumentError, 'Art-Net-Mapping kollidiert mit Pixel-Universen.' if mapping['artnet']['enabled'] && mapping['artnet']['routes'].any? { |route| @pixel_frames.key?(route['targetUniverse']) }
         old_addresses = @enabled ? output_addresses : []
         if @enabled
           new_addresses = [@config[:address], *@pixel_frames.keys, *(mapping['artnet']['enabled'] ? mapping['artnet']['routes'].map { |route| route['targetUniverse'] } : [])].uniq
-          (old_addresses - new_addresses).each do |address|
-            3.times { send_frame(Array.new(512, 0), address) } if subscribed?(address)
-          end
+          blackout_addresses(old_addresses - new_addresses)
         end
         @mapping = mapping
         @inputs.clear
@@ -318,6 +399,10 @@ module ArtNet
     end
 
     def mapped_frames
+      if @blackout
+        return output_addresses.each_with_object({}) { |address, frames| frames[address] = Array.new(512, 0) }
+      end
+
       frames = { @config[:address] => ArtNet.remap_dmx(@channels, @mapping) }.merge(@pixel_frames)
       return frames unless @mapping['artnet']['enabled']
       @mapping['artnet']['routes'].each do |route|
@@ -335,12 +420,16 @@ module ArtNet
 
     def tick
       @lock.synchronize do
+        if @ola_blackout_pending && now - @last_ola_blackout_attempt >= 1
+          retry_ola_blackout
+        end
         return unless @enabled
         if now - @last_frame > 3
           stop_unlocked
-          @error = 'Die Bedienoberfläche antwortet nicht. Ausgabe gestoppt.'
+          @error ||= 'Die Bedienoberfläche antwortet nicht. Ausgabe gestoppt.'
           return
         end
+        return tick_ola if @ola_universe
         if now - @last_poll >= 2.5
           @socket.send(ArtNet.poll, 0, @config[:target], PORT)
           @last_poll = now
@@ -351,16 +440,41 @@ module ArtNet
           packet, peer = incoming
           receive_packet(packet, peer)
         end
-        mapped_frames.each { |address, frame| send_frame(frame, address) if subscribed?(address) }
+        frames = mapped_frames
+        if @blackout
+          # Give previously used universes a final zero frame burst even if discovery has expired.
+          blackout_addresses(frames.keys.reject { |address| subscribed?(address) })
+        end
+        frames.each { |address, frame| send_frame(frame, address) if subscribed?(address) }
       rescue SystemCallError, IOError => error
         stop_unlocked
         @error = "Art-Net-Verbindung unterbrochen: #{error.message}"
       end
     end
+
+    def tick_ola
+      if now - @last_ola_check >= 1
+        @ola.verify_output(@ola_universe)
+        @last_ola_check = now
+      end
+      channels = @blackout ? ZERO_FRAME : ArtNet.remap_dmx(@channels, @mapping)
+      return if channels == @last_ola_channels && now - @last_ola_write < 0.5
+
+      @ola.write(@ola_universe, channels)
+      @last_ola_channels = channels
+      @last_ola_write = now
+      @count += 1
+    rescue IOError => error
+      stop_unlocked
+      @error ||= "OLA-Ausgabe gestoppt: #{error.message}"
+    end
   end
 
   # Commands are acknowledged by the active UI, never reported as executed on enqueue.
   class RemoteControl
+    EDIT_ACTIONS = %w[add_fixture save_scene set_step].freeze
+    ACTIONS = (%w[play_scene blackout stop set_master get_scene] + EDIT_ACTIONS).freeze
+
     def initialize
       @lock = Mutex.new
       @changed = ConditionVariable.new
@@ -378,7 +492,7 @@ module ArtNet
       @lock.synchronize { { connected: now - @last < 2, ui: @state } }
     end
 
-    def poll(input)
+    def poll(input, output_enabled: false)
       @lock.synchronize do
         state = input.fetch('state')
         raise ArgumentError, 'Ungültiger Bedienstatus.' unless state.is_a?(Hash)
@@ -390,15 +504,23 @@ module ArtNet
           @changed.broadcast
         end
         command = @queue.shift
+        if command && output_enabled && EDIT_ACTIONS.include?(command[:action])
+          @results[command[:id]] = { id: command[:id], error: 'Bitte vor der MCP-Programmierung die DMX-Ausgabe stoppen.' }
+          @changed.broadcast
+          command = nil
+        end
         { command: command }
       end
     end
 
-    def command(input)
+    def command(input, output_enabled: false)
       action = input.fetch('action')
       args = input.fetch('args', {})
-      raise ArgumentError, 'Unbekannter Steuerbefehl.' unless %w[play_scene blackout stop set_master].include?(action) && args.is_a?(Hash)
-      if action == 'play_scene'
+      raise ArgumentError, 'Unbekannter Steuerbefehl.' unless ACTIONS.include?(action) && args.is_a?(Hash)
+      if EDIT_ACTIONS.include?(action) && output_enabled
+        raise ArgumentError, 'Bitte vor der MCP-Programmierung die DMX-Ausgabe stoppen.'
+      end
+      if %w[play_scene get_scene set_step].include?(action)
         raise ArgumentError, 'Szenen-ID fehlt.' unless args['sceneId'].is_a?(String) && args['sceneId'].match?(/\A[-a-zA-Z0-9]+\z/)
       elsif action == 'set_master'
         raise ArgumentError, 'Helligkeit muss zwischen 0 und 100 liegen.' unless args['level'].is_a?(Numeric) && args['level'].between?(0, 100)
@@ -425,8 +547,8 @@ module ArtNet
     end
   end
 
-  def self.run(page_path, bind: '127.0.0.1', port: 49365, token: SecureRandom.hex(32), platform: 'mac')
-    sender = Sender.new
+  def self.run(page_path, bind: '127.0.0.1', port: 49365, token: SecureRandom.hex(32), platform: 'mac', ola: nil)
+    sender = Sender.new(ola: ola)
     dj = DJLink.new
     control = RemoteControl.new
     scene_ai = NullLightSceneAI.new
@@ -490,20 +612,25 @@ module ArtNet
           response.body = JSON.generate(sender.status.merge(interfaces: interfaces, platform: platform, dj: dj.status, update: update_status.call))
           next
         end
+        limit = case request.path
+                when '/api/control/poll', '/api/frame' then 262_144
+                when '/api/control' then 65_536
+                else 16_384
+                end
         raise ArgumentError, 'Ungültige Anfrage.' unless request.request_method == 'POST' &&
           request['content-type'].to_s.start_with?('application/json') &&
-          request.body.to_s.bytesize <= (%w[/api/control/poll /api/frame].include?(request.path) ? 262_144 : 16_384)
+          request.body.to_s.bytesize <= limit
         input = JSON.parse(request.body)
         raise ArgumentError, 'JSON-Objekt erforderlich.' unless input.is_a?(Hash)
         result = case request.path
                  when '/api/enable' then sender.enable(input)
-                 when '/api/frame' then sender.frame(input.fetch('channels'),input.fetch('pixelFrames',{}))
+                 when '/api/frame' then sender.frame(input.fetch('channels'), input.fetch('pixelFrames', {}), blackout: input.fetch('blackout', false))
                  when '/api/stop' then sender.stop
                  when '/api/mapping' then sender.set_mapping(input.fetch('mapping'))
                  when '/api/dj/enable' then dj.enable(input)
                  when '/api/dj/stop' then dj.stop
-                 when '/api/control/poll' then control.poll(input)
-                 when '/api/control' then control.command(input)
+                 when '/api/control/poll' then control.poll(input, output_enabled: sender.status[:enabled])
+                 when '/api/control' then control.command(input, output_enabled: sender.status[:enabled])
                  when '/api/ai/config'
                    raise ArgumentError, 'API-Schlüssel nur direkt am lokalen Rechner eingeben; auf dem Pi OPENAI_API_KEY verwenden.' unless %w[127.0.0.1 ::1].include?(request.peeraddr[3])
                    scene_ai.configure(input)
@@ -523,7 +650,7 @@ module ArtNet
                  else raise ArgumentError, 'Unbekannte Funktion.'
                  end
         response.body = JSON.generate(result)
-      rescue ArgumentError, KeyError, JSON::ParserError, IPAddr::InvalidAddressError, SystemCallError => error
+      rescue ArgumentError, KeyError, JSON::ParserError, IPAddr::InvalidAddressError, SystemCallError, IOError => error
         response.status = 400
         response.body = JSON.generate(error: error.message)
       end

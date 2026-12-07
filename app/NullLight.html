@@ -516,11 +516,19 @@ if(!data.layoutVersion){
  data.layoutVersion=1;
 }
 let storageError = false;
-function save(){
+function persistShow(){
  syncActiveLayout();
- try {localStorage.setItem(storageKey,JSON.stringify(data));}
- catch {storageError = true;document.querySelector("#status").textContent="Speichern nicht verfügbar";}
+ try {
+  localStorage.setItem(storageKey,JSON.stringify(data));
+  storageError=false;
+  return true;
+ }catch{
+  storageError=true;
+  document.querySelector("#status").textContent="Speichern nicht verfügbar";
+  return false;
+ }
 }
+function save(){return persistShow();}
 let tab=4, demo=false, active=null, editing=data.scenes[0]?.id, stepIndex=0, fixture=null;
 let liveSnapshot=null, bankFilter="", patchPage=0;
 let setupDrag=null, setupDraft=null, setupNotice="", setupMulti=false;
@@ -544,16 +552,17 @@ const flag=value=>'aria-pressed="'+Boolean(value)+'"';
 const checked=value=>value?"checked":"";
 function connection(){
  const config=data.artnet||{target:"",source:"",net:0,subnet:0,universe:0};
- return '<div class="wrap"><section class="panel"><h2>Art-Net über LAN</h2>'+
+ const olaActive=outputState.enabled&&outputState.transport==='ola';
+ return '<div class="wrap">'+olaConnection()+'<section class="panel"><h2>Art-Net über LAN</h2>'+
   '<p>Verbinde den Rechner oder Raspberry Pi und deinen Art-Net-Node über Ethernet. Wähle die LAN-Schnittstelle und trage die IP-Adresse und das Universum des Nodes ein.</p>'+
   (nativeAvailable?'<form id="artnet-form"><div class="row"><label class="stack">Node-IP<input name="target" placeholder="IP des Nodes" required value="'+esc(config.target)+'" '+(outputState.enabled?'disabled':'')+'></label>'+
   '<label class="stack">Netzwerkschnittstelle<select name="source" required '+(outputState.enabled?'disabled':'')+'><option value="">Bitte auswählen</option>'+
   localInterfaces.map(item=>'<option value="'+esc(item.ip)+'" '+(item.ip===config.source?'selected':'')+'>'+esc(item.name+' · '+item.ip)+'</option>').join("")+'</select></label>'+
   ['net','subnet','universe'].map((key,index)=>'<label class="stack">'+['Net','Sub-Net','Universum'][index]+' (ab 0)<input name="'+key+'" type="number" required min="0" max="'+(index?15:127)+'" value="'+config[key]+'" '+(outputState.enabled?'disabled':'')+'></label>').join("")+'</div><div class="row">'+
-  (outputState.enabled?button("Blackout & Ausgabe stoppen","output-stop"):'<button class="primary">Verbinden & Ausgabe starten</button>')+
+  (olaActive?'':outputState.enabled?button("Blackout & Ausgabe stoppen","output-stop"):'<button class="primary">Verbinden & Ausgabe starten</button>')+
   '<small id="packet-count">'+outputState.packets+' DMX-Pakete gesendet</small></div></form>':
   '<p class="muted">Für die Art-Net-Ausgabe öffne die Mac-App oder den Raspberry-Pi-Server. Hier kannst du Shows vorbereiten und als Datei übertragen.</p>')+
-  '<p id="connection-notice" role="status">'+esc(connectionMessage||(outputState.enabled?'Node-Verbindung wird geprüft.':"Ausgabe gestoppt."))+'</p>'+
+  '<p id="connection-notice" role="status">'+(outputState.transport==='ola'?'':esc(connectionNotice(outputState)))+'</p>'+
   '<small>Beim Stoppen oder Beenden sendet die App Blackout. Die Anzeige bestätigt gesendete Daten und Node-Antworten. Das tatsächliche Licht prüfst du am Aufbau.</small></section>'+
   djPanel()+remotePanel()+'<section class="panel"><h3>Show</h3><div class="row">'+button("Show exportieren","export-show")+
   '<label>Show laden <input type="file" id="import-show" accept=".json,application/json" '+(outputState.enabled?'disabled':'')+'></label>'+
@@ -561,6 +570,15 @@ function connection(){
   '<dialog id="connect-dialog"><h3>Mit gespeichertem Node verbinden?</h3><p>'+esc(config.target)+' · Universum '+esc(config.universe)+'</p><div class="row">'+
   button("Verbinden","connect-confirm",'class="primary"')+button("Später","connect-later")+'</div></dialog>'+
   '<small>Art-Net™ ist eine Marke von Artistic Licence. Art-Net-Protokoll © Artistic Licence.</small>'+updatePanel()+'</div>';
+}
+function olaConnection(){
+ if(!nativeAvailable||window.lichtpultPlatform!=='raspberrypi')return '';
+ const active=outputState.enabled&&outputState.transport==='ola';
+ return '<section class="panel"><h2>Lokales DMX über OLA</h2>'+
+  '<p>Ordne in OLA einen DMX-HAT oder USB-DMX-Adapter einem Universum zu.</p>'+
+  '<form id="ola-form" class="row"><label class="stack">OLA-Universum<input name="universe" type="number" min="0" max="65535" required value="'+olaUniverse+'" '+(outputState.enabled?'disabled':'')+'></label>'+
+  (active?button('Blackout & Ausgabe stoppen','output-stop'):'<button class="primary" '+(outputState.enabled?'disabled':'')+'>Lokale DMX-Ausgabe starten</button>')+'</form>'+
+  '<p id="ola-notice" role="status">'+esc(olaNotice(outputState))+'</p></section>';
 }
 function patchGrid(){
  const start=patchPage*128+1;
@@ -657,7 +675,7 @@ function setupSteps(scene){
 function setupControls(lights){
  const name=lights.length===1?lights[0].name:lights.length+" Lichter ausgewählt";
  const colorLight=lights.find(light=>channelMap(light).some(channel=>["R","G","B","W"].includes(channel)));
- if(!colorLight&&lights.every(light=>['laser','fog'].includes(fixtureKind(light))))return '<strong>'+esc(name)+'</strong>'+universalChannelControls(lights);
+ if(!colorLight&&lights.every(light=>['moving','laser','fog'].includes(fixtureKind(light))))return '<strong>'+esc(name)+'</strong>'+universalChannelControls(lights);
  return '<strong>'+esc(name)+'</strong><small>Farbe anklicken → Auswahl mit 100 % Helligkeit</small>'+
   quickColorPalette(lights)+
   '<div class="row"><label class="custom-color-button">Eigene Farbe<input id="setup-color" type="color" aria-label="Eigene Farbe wählen" value="'+(colorLight?setupValue(colorLight).color:"#ffffff")+
@@ -985,7 +1003,7 @@ const mappingInput=form.get("mapping").trim().toUpperCase();
  const mapping=mappingInput||({Dimmer:"D",RGB:"R,G,B",RGBW:"R,G,B,W"}[mode]||"");
  const group=form.get("group").trim();
  const channelList=mapping.split(",").map(channel=>channel.trim());
- const validMapping=channelList.length>0&&channelList.every(channel=>["D","R","G","B","W","S","F","U","0","255"].includes(channel));
+ const validMapping=channelList.length>0&&channelList.every(isMappingChannel);
  const end=address+channelList.length-1;
  const overlap=data.lights.find(light=>!isPixelBar(light)&&light.id!==fixture&&address<light.address+channelCount(light)&&end>=light.address);
  const error=!name?"Bitte gib einen Namen ein.":!deviceTypes[visualType]?"Bitte eine Geräteart auswählen.":!validMapping?"Bitte eine gültige Kanalfolge eingeben.":!Number.isInteger(address)||address<1?"Bitte eine gültige DMX-Adresse eingeben.":end>512?"Der Kanalbereich endet hinter Kanal 512.":overlap?"Überschneidung mit "+overlap.name+".":"";
@@ -1035,17 +1053,22 @@ let djState={enabled:false,connected:false,sequence:0},djSync=false,djBusy=false
 let remoteEnabled=false,remoteBusy=false,remoteAck=null,remoteMessage='';
 function remotePanel(){
  return '<section class="panel"><h3>MCP-Fernsteuerung</h3><label><input id="remote-enabled" type="checkbox" '+checked(remoteEnabled)+' '+(!nativeAvailable?'disabled':'')+'> Fernsteuerung durch verbundenen MCP-Client erlauben</label>'+
-  '<p>Status und Szenen abfragen, Szenen starten, Master-Helligkeit ändern, Blackout und Stopp. Die Bedienoberfläche muss geöffnet bleiben.</p>'+
+  '<p>Status, Wiedergabe und Programmierung freigeben. Scheinwerfer, Szenen und Steps lassen sich bei gestoppter DMX-Ausgabe bearbeiten.</p>'+
   '<p id="remote-status" role="status">'+esc(remoteMessage||(remoteEnabled?'Fernsteuerung freigegeben.':'Fernsteuerung gesperrt.'))+'</p></section>';
 }
 function remoteState(){
+ const layout=data.savedLayouts?.find(item=>item.id===data.activeLayoutId);
  return {remoteEnabled,active,stageIndex,master,blackout:override==='black',djSync,
-  scenes:data.scenes.map(scene=>({id:scene.id,name:scene.name,steps:scene.steps.length})),
-  fixtures:data.lights.map(light=>({id:light.id,name:light.name,address:light.address,mode:light.mode}))};
+  layout:layout?{id:layout.id,name:layout.name}:null,
+  scenes:data.scenes.map(scene=>({id:scene.id,name:scene.name,bank:bankName(scene),steps:scene.steps.length})),
+  fixtures:data.lights.map(remoteFixture)};
 }
 function executeRemote(command){
  if(!remoteEnabled)throw new Error('MCP-Fernsteuerung ist gesperrt.');
  const args=command.args||{};
+ if(command.action==='get_scene')return readRemoteScene(args);
+ const edit=hasOwn(remoteProgramming,command.action)?remoteProgramming[command.action]:null;
+ if(edit)return saveRemoteProgramming(edit,args);
  if(command.action==='play_scene'){
   const scene=data.scenes.find(item=>item.id===args.sceneId);
   if(!scene?.steps.length)throw new Error('Szene nicht vorhanden oder ohne Steps.');
@@ -1061,6 +1084,135 @@ function executeRemote(command){
  const label=document.querySelector('#remote-status');if(label)label.textContent=remoteMessage;
  if(tab===2)redrawPlayback();
  return remoteState();
+}
+const hasOwn=(object,key)=>Object.prototype.hasOwnProperty.call(object,key);
+const remoteProgramming={add_fixture:addRemoteFixture,save_scene:saveRemoteScene,set_step:setRemoteStep};
+function remoteFixture(light){
+ return {id:light.id,name:light.name,address:light.address,mode:light.mode,type:fixtureKind(light),mapping:channelMap(light).join(',')};
+}
+function remoteName(value,label,length){
+ if(typeof value!=='string'||!value.trim()||value.length>length)throw new Error(label+' ist ungültig.');
+ return value.trim();
+}
+function remoteIdentifier(id){
+ if(typeof id!=='string'||!/^[-a-zA-Z0-9]+$/.test(id))throw new Error('Ungültige ID.');
+ return id;
+}
+function remoteScene(id){
+ const scene=data.scenes.find(item=>item.id===remoteIdentifier(id));
+ if(!scene)throw new Error('Szene nicht gefunden.');
+ return scene;
+}
+function remoteSceneSummary(scene){
+ return {sceneId:scene.id,name:scene.name,bank:bankName(scene),loop:scene.loop===true,live:scene.live===true,stepCount:scene.steps.length};
+}
+function readRemoteScene(args){
+ const scene=remoteScene(args.sceneId),result=remoteSceneSummary(scene);
+ if(args.stepNumber===undefined)return result;
+ const index=remoteStepIndex(args.stepNumber,scene.steps.length),{values,...step}=scene.steps[index];
+ const fixtures=Object.entries(values).map(([fixtureId,{channels,...value}])=>({
+  fixtureId,...value,...(channels?{channels:Object.entries(channels).map(([offset,out])=>({channel:Number(offset)+1,value:out}))}:{})
+ }));
+ return {...result,stepNumber:index+1,step:{...step,fixtures}};
+}
+function saveRemoteProgramming(edit,args){
+ if(outputState.enabled)throw new Error('Bitte vor der MCP-Programmierung die DMX-Ausgabe stoppen.');
+ const previous=data,previousStepIndex=stepIndex,selected=current()?.steps[stepIndex];
+ recordHistory();
+ data={...previous,lights:[...previous.lights],scenes:[...previous.scenes],
+  savedLayouts:previous.savedLayouts?.map(layout=>layout.id===previous.activeLayoutId?{...layout}:layout)};
+ let result;
+ try{
+  result=edit(args);
+  validateShow(data);
+  stepIndex=Math.min(stepIndex,Math.max(0,(current()?.steps.length||1)-1));
+  if(!persistShow())throw new Error('Show konnte nicht gespeichert werden.');
+ }catch(error){
+  data=previous;
+  stepIndex=previousStepIndex;
+  throw error;
+ }
+ if(selected!==current()?.steps[stepIndex]){
+  stopPreview();
+  selectedProgramSteps();
+  loadSetupStep();
+ }
+ remoteMessage='MCP-Änderung gespeichert.';
+ afterShowSave();
+ render();
+ return result;
+}
+function addRemoteFixture(args){
+ const name=remoteName(args.name,'Gerätename',60);
+ const type=args.type,mapping=remoteName(args.mapping,'DMX-Kanalfolge',8192).toUpperCase().split(',').map(channel=>channel.trim());
+ if(typeof type!=='string'||!hasOwn(deviceTypes,type)||type==='pixelbar')throw new Error('Ungültige Geräteart für ein DMX-Gerät.');
+ if(!mapping.every(isMappingChannel))throw new Error('Ungültige DMX-Kanalfolge.');
+ const address=args.address;
+ if(!Number.isInteger(address)||address<1||address+mapping.length-1>512)throw new Error('DMX-Kanalbereich muss innerhalb 1 bis 512 liegen.');
+ const group=args.group===undefined?'':remoteName(args.group,'Gruppe',60),channelOrder=mapping.join(',');
+ const [fixture]=addFixtureBatch({name,address,group,mapping:channelOrder,mode:deviceMode(channelOrder),visualType:type},1);
+ return {fixture:remoteFixture(fixture)};
+}
+function rejectDirtyRemoteStep(step){
+ const draft=setupDrafts.get(step);
+ if(draft&&JSON.stringify(draft)!==JSON.stringify(step))throw new Error('Der Step hat ungespeicherte Änderungen. Bitte zuerst im Setup speichern oder verwerfen.');
+}
+function remoteStepIndex(number,max){
+ if(!Number.isInteger(number)||number<1||number>max)throw new Error('Ungültige Step-Nummer.');
+ return number-1;
+}
+function programRemoteStep(input,existing=newStep()){
+ if(!input||typeof input!=='object'||Array.isArray(input))throw new Error('Ungültiger Step.');
+ const step={...existing};
+ for(const key of ['fade','hold','beats','darkAfter','darkHold'])if(hasOwn(input,key))step[key]=input[key];
+ if(hasOwn(input,'beats')&&(!Number.isInteger(step.beats)||step.beats<1||step.beats>32))throw new Error('Beats müssen zwischen 1 und 32 liegen.');
+ if(input.fixtures===undefined)return step;
+ if(!Array.isArray(input.fixtures)||input.fixtures.length>512)throw new Error('Ungültige Step-Geräteliste.');
+ const ids=new Set(),values={...existing.values};
+ for(const entry of input.fixtures){
+  const light=data.lights.find(item=>item.id===entry?.fixtureId);
+  if(!light||isPixelBar(light)||ids.has(light.id))throw new Error('Unbekanntes, doppeltes oder nicht unterstütztes DMX-Gerät im Step.');
+  ids.add(light.id);
+  const value={...defaultValue};
+  for(const key of ['color','level','white','strobe'])if(hasOwn(entry,key))value[key]=entry[key];
+  if(entry.channels!==undefined){
+   if(!Array.isArray(entry.channels)||entry.channels.length>channelCount(light))throw new Error('Ungültige DMX-Kanalliste.');
+   value.channels={};
+   for(const {channel,value:out} of entry.channels){
+    if(!Number.isInteger(channel)||channel<1||channel>channelCount(light)||hasOwn(value.channels,channel-1)||
+       !Number.isInteger(out)||out<0||out>255)throw new Error('Ungültiger oder doppelter DMX-Kanalwert für '+light.name+'.');
+    value.channels[channel-1]=out;
+   }
+  }
+  values[light.id]=value;
+ }
+ return {...step,values};
+}
+function saveRemoteScene(args){
+ const id=args.sceneId===undefined?uid():remoteIdentifier(args.sceneId),index=data.scenes.findIndex(item=>item.id===id);
+ const previous=data.scenes[index],scene={id,bank:'Allgemein',live:false,loop:true,steps:[newStep()],...previous,name:remoteName(args.name,'Szenenname',50)};
+ if(args.bank!==undefined)scene.bank=remoteName(args.bank,'Bank',40);
+ for(const key of ['live','loop']){
+  if(args[key]===undefined)continue;
+  if(typeof args[key]!=='boolean')throw new Error('Ungültige Szeneneinstellung.');
+  scene[key]=args[key];
+ }
+ if(args.steps!==undefined){
+  if(!Array.isArray(args.steps)||!args.steps.length||args.steps.length>128)throw new Error('Eine Szene braucht zwischen 1 und 128 Steps pro Schreibvorgang.');
+  previous?.steps.forEach(rejectDirtyRemoteStep);
+  scene.steps=args.steps.map(step=>programRemoteStep(step));
+ }
+ if(previous)data.scenes[index]=scene;
+ else data.scenes.push(scene);
+ return remoteSceneSummary(scene);
+}
+function setRemoteStep(args){
+ const previous=remoteScene(args.sceneId),steps=[...previous.steps],index=remoteStepIndex(args.stepNumber,Math.min(4096,steps.length+1));
+ if(steps[index])rejectDirtyRemoteStep(steps[index]);
+ steps[index]=programRemoteStep(args.step,steps[index]);
+ const scene={...previous,steps};
+ data.scenes[data.scenes.indexOf(previous)]=scene;
+ return {...remoteSceneSummary(scene),stepNumber:index+1};
 }
 async function remoteTick(){
  if(!nativeAvailable||remoteBusy)return;
@@ -1150,17 +1302,43 @@ document.addEventListener('change',event=>{
 setInterval(djTick,50);
 let outputState={enabled:false,subscribed:false,packets:0,error:null};
 let localInterfaces=[], connectionMessage="", outputBusy=false, taps=[];
+let olaUniverse=1, olaMessage='', olaStatusChecked=0;
 let frameTransition={from:Array(512).fill(0),to:Array(512).fill(0),start:0,duration:0};
 let outputStep=null, setupToOutput=false;
 let master=100;
 const channelMap=light=>(light.mapping||({Dimmer:"D",RGB:"R,G,B",RGBW:"R,G,B,W"}[light.mode]||"D")).split(",").map(value=>value.trim().toUpperCase());
 const channelCount=light=>channelMap(light).length;
+const movementChannels={PAN:'Pan',PAN_FINE:'Pan fein',TILT:'Tilt',TILT_FINE:'Tilt fein',PAN_SPEED:'Pan/Tilt-Geschwindigkeit'};
+const isMovementChannel=channel=>hasOwn(movementChannels,channel);
+const isMappingChannel=channel=>["D","R","G","B","W","S","F","U","0","255"].includes(channel)||isMovementChannel(channel);
 const bpm=()=>Math.max(30,Math.min(300,Number(data.bpm)||130));
 const stepDuration=step=>(data.tempoSync?60/bpm()*(Number(step.beats)||1):step.fade+step.hold)/playbackRate();
 function connectionStatus(){
- if(outputState.error)return "Art-Net · "+outputState.error;
- if(outputState.enabled)return outputState.subscribed?"● Art-Net · Ausgabe aktiv":"◌ Art-Net · Warte auf Node";
- return demo?"● Vorschau":"○ Getrennt";
+ if(storageError)return 'Speichern nicht verfügbar';
+ if(outputState.error)return '● Verbindung verloren';
+ if(override==='black')return '● BLACKOUT';
+ if(outputState.subscribed)return '● DMX-Ausgabe aktiv';
+ if(outputState.enabled)return '◌ Art-Net · Warte auf Universen';
+ return '○ Nur Vorschau · keine DMX-Ausgabe';
+}
+function connectionNotice(result){
+ if(connectionMessage||result.error)return connectionMessage||result.error;
+ if(!result.enabled)return 'DMX-Ausgabe gestoppt.';
+ if(result.transport==='ola')return 'OLA nimmt DMX-Frames für Universum '+result.universe+' an.';
+ if(result.subscribed)return 'Alle benötigten Universen sind erreichbar. Art-Net-Ausgabe läuft.';
+ const missing=result.missingUniverses||[];
+ return missing.length?'Art-Net-Portadressen ohne Node-Antwort: '+missing.join(', ')+'.':
+  'Warte auf eine Antwort des Nodes.';
+}
+function olaNotice(result){
+ return olaMessage||(result.transport==='ola'?connectionNotice(result):'');
+}
+function paintOutputStatus(){
+ const status=document.querySelector('#status');
+ if(!status)return;
+ status.textContent=connectionStatus();
+ status.dataset.state=override==='black'||outputState.error||storageError?'alert':
+  outputState.subscribed?'live':'preview';
 }
 async function nativeRequest(path,body,timeoutMs=2000){
  if(!nativeAvailable)throw new Error("Art-Net ist in der Mac-App und auf dem Raspberry Pi verfügbar.");
@@ -1177,24 +1355,31 @@ async function nativeRequest(path,body,timeoutMs=2000){
 }
 function updateOutputStatus(result){
  outputState=result;
- document.querySelector("#status").textContent=connectionStatus();
+ paintOutputStatus();
  const notice=document.querySelector("#connection-notice");
- if(notice)notice.textContent=connectionMessage||(result.enabled?
-  result.subscribed?"Node antwortet. Art-Net-Ausgabe läuft.":"Warte auf eine Antwort des Nodes für das eingestellte Universum.":"Art-Net-Ausgabe gestoppt.");
+ if(notice)notice.textContent=result.transport==='ola'?'':connectionNotice(result);
+ const localNotice=document.querySelector('#ola-notice');
+ if(localNotice)localNotice.textContent=olaNotice(result);
  const packets=document.querySelector("#packet-count");
-if(packets)packets.textContent=result.packets+" DMX-Pakete gesendet";
+if(packets)packets.textContent=result.transport==='ola'&&result.enabled?'Lokaler DMX-Ausgang aktiv.':result.packets+" DMX-Pakete gesendet";
 const routingStatus=document.querySelector("#mapping-status");
 if(routingStatus)routingStatus.textContent=(result.received||0)+" Eingangspakete · "+result.packets+" Ausgangspakete";
 }
 async function startOutput(config){
- connectionMessage="";
+ connectionMessage="";olaMessage='';
+ const local=config.transport==='ola';
  try{
+  if(local&&data.lights.some(isPixelBar))throw new Error('Lokales DMX über OLA unterstützt ein Universum ohne Pixelbars.');
   const problem=patchProblem();
   if(problem)throw new Error(problem);
   updateOutputStatus(await nativeRequest("/api/enable",{...config,mapping:data.mapping||mappingDefaults()}));
-  data.artnet=config;demo=false;save();
-  render();
- }catch(error){connectionMessage=error.message;render();}
+  if(!local)data.artnet=config;
+  demo=false;save();
+ }catch(error){
+  if(local)olaMessage=error.message;
+  else connectionMessage=error.message;
+ }
+ render();
 }
 async function stopOutput(){
  connectionMessage="";
@@ -1212,7 +1397,7 @@ async function initializeNative(){
   updateInfo=result.update||null;
   updateOutputStatus(result);
   render();
-  if(data.artnet){
+  if(data.artnet&&window.lichtpultPlatform!=='raspberrypi'){
    tab=0;render();
    document.querySelector("#connect-dialog").showModal();
   }
@@ -1224,7 +1409,7 @@ function patchProblem(){
   if(isPixelBar(light))continue;
   const map=channelMap(light);
   if(!Number.isInteger(light.address)||light.address<1||(isPixelBar(light)?light.address>pixelUniverseWidth(light):light.address+map.length-1>512))return "Die DMX-Adresse von "+light.name+" ist ungültig.";
-  if(!map.length||!map.every(value=>["D","R","G","B","W","S","F","U","0","255"].includes(value)))return "Bitte die Kanalbelegung von "+light.name+" prüfen.";
+  if(!map.length||!map.every(isMappingChannel))return "Bitte die Kanalbelegung von "+light.name+" prüfen.";
   for(let index=0;index<map.length;index++){
    const address=light.address+index;
    if(used.has(address))return "Die DMX-Kanäle überschneiden sich bei "+light.name+".";
@@ -1258,7 +1443,7 @@ function encodeFrame(step,mode="",scale=master){
    else if(channel==="D")out=Math.round(level*255);
    else if(channel==='S')out=mode==='white'?0:Math.max(0,Math.min(255,Number(value.strobe)||0));
    else if(channel in colors)out=Math.round(colors[channel]*(map.includes("D")?1:level));
-const raw=mode===""?value.channels?.[index]:undefined;
+const raw=mode===""||(mode==='white'&&isMovementChannel(channel))?value.channels?.[index]:undefined;
 if(Number.isInteger(raw)){
  out=raw;
  if(channel==="D"||(!map.includes("D")&&["R","G","B","W"].includes(channel)))out=Math.round(raw*scale/100);
@@ -1268,14 +1453,31 @@ frame[address]=out;
  }
  return frame;
 }
+function interpolateDmx(from,to,amount){
+ const frame=to.map((value,index)=>Math.round(from[index]+(value-from[index])*amount));
+ if(amount===0||amount===1)return frame;
+ for(const light of data.lights){
+  if(isPixelBar(light))continue;
+  const mapping=channelMap(light);
+  for(const axis of ['PAN','TILT']){
+   const coarse=mapping.indexOf(axis),fine=mapping.indexOf(axis+'_FINE');
+   if(coarse<0||fine<0)continue;
+   const high=light.address-1+coarse,low=light.address-1+fine;
+   const start=256*from[high]+from[low],end=256*to[high]+to[low];
+   const position=Math.round(start+(end-start)*amount);
+   frame[high]=position>>8;frame[low]=position&255;
+  }
+ }
+ return frame;
+}
 function interpolatedFrame(now=performance.now()){
  const amount=frameTransition.duration?Math.min(1,Math.max(0,(now-frameTransition.start)/frameTransition.duration)):1;
- return frameTransition.to.map((value,index)=>Math.round(frameTransition.from[index]+(value-frameTransition.from[index])*amount));
+ return interpolateDmx(frameTransition.from,frameTransition.to,amount);
 }
 function outputFrame(){
  if(djSync&&!djState.connected&&!override&&!setupToOutput)return Array(512).fill(0);
  if(!override&&(setupToOutput?previewDark:playbackDark))return Array(512).fill(0);
- const step=setupToOutput?(previewIndex===null?setupDraft:current()?.steps[previewIndex]):running()?.steps[stageIndex];
+ const step=outputSourceStep();
  const scene=setupToOutput?current():running();
  const animated=scene?.effects?.some(layer=>layer.enabled);
  const evaluated=animated?effectStep(step,scene):step;
@@ -1290,7 +1492,7 @@ function outputFrame(){
  if(override)return applyGroupMasters(encodeFrame(evaluated,override));
  if(animated){
   const amount=frameTransition.duration?Math.min(1,Math.max(0,(performance.now()-frameTransition.start)/frameTransition.duration)):1;
-  return applyGroupMasters(target.map((value,index)=>Math.round(frameTransition.from[index]+(value-frameTransition.from[index])*amount)));
+  return applyGroupMasters(interpolateDmx(frameTransition.from,target,amount));
  }
  return applyGroupMasters(interpolatedFrame());
 }
@@ -1299,12 +1501,24 @@ function retargetMaster(){
  frameTransition={from:interpolatedFrame(),to:encodeFrame(step),start:performance.now(),duration:0};
 }
 async function outputTick(){
- if(!outputState.enabled||outputBusy)return;
+ if(outputBusy)return;
+ if(!outputState.enabled){
+  if(outputState.blackoutPending&&performance.now()-olaStatusChecked>=1000){
+   olaStatusChecked=performance.now();
+   outputBusy=true;
+   try{updateOutputStatus(await nativeRequest('/api/status'));}
+   catch{}finally{outputBusy=false;}
+  }
+  return;
+ }
  outputBusy=true;
- try{updateOutputStatus(await nativeRequest("/api/frame",{channels:outputFrame(),pixelFrames:outputPixelFrames()}));}
+ try{
+  updateOutputStatus(await nativeRequest("/api/frame",{
+   channels:outputFrame(),pixelFrames:outputPixelFrames(),blackout:override==='black'
+  }));
+ }
  catch(error){
-  outputState={...outputState,enabled:false,error:error.message};
-  document.querySelector("#status").textContent=connectionStatus();
+  updateOutputStatus({...outputState,enabled:false,subscribed:false,error:error.message});
  }finally{outputBusy=false;}
 }
 function tempoControls(){
@@ -1339,7 +1553,7 @@ if(light.visualType&&!["par","panel","bar","strobe","moving","strip","laser","fo
 if(light.height!==undefined&&(!Number.isFinite(light.height)||light.height<0||light.height>5))throw new Error("Ungültige Höhe.");
   const map=channelMap(light);
   if(!Number.isInteger(light.address)||light.address<1||(isPixelBar(light)?light.address>pixelUniverseWidth(light):light.address+map.length-1>512)||
-   !map.every(value=>["D","R","G","B","W","S","F","U","0","255"].includes(value)))throw new Error("Ungültige Kanalbelegung.");
+   !map.every(isMappingChannel))throw new Error("Ungültige Kanalbelegung.");
   if(light.cell!==undefined&&(!Number.isInteger(light.cell)||light.cell<0||light.cell>=setupCellCount))throw new Error("Ungültige Rasterposition.");
   if(light.group!==undefined&&typeof light.group!=="string")throw new Error("Ungültige Gruppe.");
   for(let index=0;index<map.length;index++){
@@ -1427,9 +1641,14 @@ document.addEventListener("click",async event=>{
  }
 });
 document.addEventListener("submit",async event=>{
- if(event.target.id!=="artnet-form")return;
+ if(!['artnet-form','ola-form'].includes(event.target.id))return;
  event.preventDefault();
  const form=new FormData(event.target);
+ if(event.target.id==='ola-form'){
+  olaUniverse=Number(form.get('universe'));
+  await startOutput({transport:'ola',universe:olaUniverse});
+  return;
+ }
  await startOutput({target:form.get("target").trim(),source:form.get("source"),
   net:Number(form.get("net")),subnet:Number(form.get("subnet")),universe:Number(form.get("universe"))});
 });
@@ -2075,7 +2294,7 @@ function render(){
  if(tab===3&&(!setupDraft||(current()?.steps[stepIndex]&&setupDrafts.get(current().steps[stepIndex])!==setupDraft)))loadSetupStep();
  document.querySelector("#tabs").innerHTML=[1,4,3,8,2,6,7].map(index=>
   button(esc(tabTitle(index)),"tab:"+index,flag(index===tab))).join("");
- document.querySelector("#status").textContent=storageError?"Speichern nicht verfügbar":connectionStatus();
+ paintOutputStatus();
  let body;
  if(tab===4)body=layoutScreen();
  else if(tab===3)body=programmingScreen();
@@ -2418,7 +2637,10 @@ function deviceMode(mapping){
  const map=mapping.split(",").map(channel=>channel.trim().toUpperCase()).join(",");
  return map==="D"?"Dimmer":map==="R,G,B"?"RGB":map==="R,G,B,W"?"RGBW":"Eigenes Profil";
 }
+const ukingZq02040Channels='PAN,PAN_FINE,TILT,TILT_FINE,PAN_SPEED,D,S,R,G,B,W';
 const mappingPresets=[
+ [ukingZq02040Channels,'U’King ZQ02040 · 11 Kanäle','moving'],
+ [ukingZq02040Channels+',U,U','U’King ZQ02040 · 13 Kanäle','moving'],
  ['D','Dimmer · 1 Kanal'],['D,S','Strobo: Dimmer → Strobe · 2 Kanäle'],['S,D','Strobo: Strobe → Dimmer · 2 Kanäle'],
  ['R,G,B','RGB'],['G,R,B','GRB'],['R,B,G','RBG'],['B,G,R','BGR'],['G,B,R','GBR'],['B,R,G','BRG'],
  ['D,R,G,B','Dimmer → RGB'],['R,G,B,D','RGB → Dimmer'],['R,G,B,W','RGBW'],['D,R,G,B,W','Dimmer → RGBW'],
@@ -2429,7 +2651,8 @@ const mappingPresets=[
 function knownMapping(mapping){return mappingPresets.some(([value])=>value===mapping)||mapping.split(',').every(token=>token==='U'||token==='F');}
 function resizeEffectMapping(draft,count){
  if(!Number.isInteger(count)||count<1||count>512)throw new Error('Bitte zwischen 1 und 512 DMX-Kanälen wählen.');
- const channels=draft.mapping.split(',');while(channels.length<count)channels.push('U');
+ const channels=draft.mapping?draft.mapping.split(','):[];
+ while(channels.length<count)channels.push('U');
  return {...draft,mapping:channels.slice(0,count).join(','),customMapping:false,mode:'Eigenes Profil'};
 }
 function setFixtureChannel(id,index,out){
@@ -2440,13 +2663,16 @@ function setFixtureChannel(id,index,out){
  value.channels=Object.fromEntries(channelMap(light).map((_,offset)=>[offset,frame[light.address-1+offset]]));
  value.channels[index]=out;Object.assign(value,displayValues(light,value));return true;
 }
+function hasChannelControls(light){
+ return ['moving','laser','fog'].includes(fixtureKind(light))||channelMap(light).some(channel=>['U','F'].includes(channel)||isMovementChannel(channel));
+}
 function universalChannelControls(lights){
- const devices=lights.filter(light=>['laser','fog'].includes(fixtureKind(light))||channelMap(light).some(channel=>['U','F'].includes(channel)));
+ const devices=lights.filter(hasChannelControls);
  if(!devices.length)return '';
  return '<div class="universal-channel-controls"><strong>DMX-Kanäle</strong>'+button('Ausgabe auf null','effect-off',previewIndex!==null?'disabled':'')+'<small>0–255 pro Kanal. Die Bedeutung der freien Kanäle steht im Gerätehandbuch.</small>'+devices.map(light=>{
   const frame=encodeFrame({values:{[light.id]:setupValue(light)}},'',100);
   return '<fieldset><legend>'+esc(light.name)+'</legend><div class="universal-channel-grid">'+channelMap(light).map((channel,index)=>{
-   const value=frame[light.address-1+index],name=channel==='F'?'Nebelausstoß':channel==='U'?'Freier Kanal':channel;
+   const value=frame[light.address-1+index],name=movementChannels[channel]||(channel==='F'?'Nebelausstoß':channel==='U'?'Freier Kanal':channel);
    return '<label><span>Kanal '+(index+1)+' · '+esc(name)+' · DMX '+(light.address+index)+'</span><input type="range" min="0" max="255" step="1" data-channel-light="'+light.id+'" data-channel-offset="'+index+'" value="'+value+'" '+(previewIndex!==null?'disabled':'')+'><output>'+value+'</output></label>';
   }).join('')+'</div></fieldset>';
  }).join('')+'</div>';
@@ -2454,10 +2680,10 @@ function universalChannelControls(lights){
 function stopEffectDevices(){
  if(previewIndex!==null)return;
  for(const light of data.lights){
-  if(!setupSelection.has(light.id)||!(['laser','fog'].includes(fixtureKind(light))||channelMap(light).some(channel=>['U','F'].includes(channel))))continue;
+  if(!setupSelection.has(light.id)||!hasChannelControls(light))continue;
   setupDraft.values[light.id]={...defaultValue,level:0,channels:Object.fromEntries(channelMap(light).map((_,index)=>[index,0]))};
  }
- setupNotice='DMX-Kanäle der ausgewählten Effektgeräte auf null gesetzt.';
+ setupNotice='DMX-Kanäle der ausgewählten Geräte auf null gesetzt.';
 }
 function mappingFields(draft){
  const presets=presetsForType(draft.visualType),custom=draft.customMapping||!knownMapping(draft.mapping);
@@ -2465,7 +2691,8 @@ function mappingFields(draft){
   (custom?'<label class="stack">Eigene DMX-Kanalfolge<input name="mapping" placeholder="z. B. D,R,G,B,S" required value="'+esc(draft.mapping)+'"></label>':'<input type="hidden" name="mapping" value="'+esc(draft.mapping)+'">');
 }
 function presetsForType(type){
- return mappingPresets.filter(([mapping])=>{
+ return mappingPresets.filter(([mapping, , deviceType])=>{
+  if(deviceType)return deviceType===type;
   if(!type)return true;
   if(type==='laser')return mapping.split(',').every(channel=>channel==='U');
   if(type==='fog')return mapping.includes('F');
@@ -2527,8 +2754,8 @@ function lights(){
    '<label class="stack">DMX-Startadresse<input name="address" type="number" required min="1" max="512" value="'+esc(draft.address)+'"></label>'+
    '<label class="stack">Gruppe<input name="group" list="fixture-group-names" maxlength="60" value="'+esc(draft.group)+'"></label><datalist id="fixture-group-names">'+fixtureGroups().filter(([name])=>name).map(([name])=>'<option value="'+esc(name)+'"></option>').join('')+'</datalist></div>'+
    (light?'':'<label class="stack">Anzahl gleicher Geräte<input name="count" type="number" min="1" max="64" value="'+draft.count+'" required></label>')+
-   (['laser','fog'].includes(draft.visualType)?'<label class="stack">Anzahl DMX-Kanäle<input id="universal-channel-count" type="number" min="1" max="512" step="1" required value="'+draft.mapping.split(',').length+'"></label><small>Universelles Profil: Kanalwerte und Kanalzahl anhand des DMX-Modus am Gerät einstellen. Freie Kanäle sind als U gekennzeichnet.</small>':'')+mappingFields(draft)+
-   '<small>Die Kanalfolge muss zum DMX-Modus am Gerät passen. D = Dimmer, S = Strobe, F = Nebelausstoß, U = freier DMX-Kanal, R/G/B = Farbe, W = Weiß, 0 oder 255 = fester Kanalwert. Vorhandene Profile werden nicht automatisch geändert.</small></div>'+
+   (['moving','laser','fog'].includes(draft.visualType)?'<label class="stack">Anzahl DMX-Kanäle<input id="universal-channel-count" type="number" min="1" max="512" step="1" required value="'+(draft.mapping?draft.mapping.split(',').length:'')+'"></label><small>Kanalzahl und Reihenfolge nach dem DMX-Modus des Geräts einstellen. U bezeichnet einen frei belegbaren Kanal.</small>':'')+mappingFields(draft)+
+   '<small>Die Kanalfolge muss zum DMX-Modus am Gerät passen. D = Dimmer, S = Strobe, F = Nebelausstoß, U = freier DMX-Kanal, R/G/B = Farbe, W = Weiß, PAN/TILT = Bewegung, PAN_FINE/TILT_FINE = Feinposition, PAN_SPEED = Bewegungsgeschwindigkeit, 0 oder 255 = fester Kanalwert. Vorhandene Profile werden nicht automatisch geändert.</small></div>'+
    '<div class="fixture-form-actions"><p id="light-error" class="error" role="status"></p><div class="row"><button class="primary">Licht speichern</button>'+button("Abbrechen","cancel-light")+'</div></div></form></dialog>':'')+
    '<details class="patch-grid-fold"><summary>DMX-Adressraster</summary>'+patchGrid()+'</details></div></div>';
 }
@@ -2973,7 +3200,7 @@ function refreshWorkflow(){
  const dirty=tab===3&&stepIsDirty();
  const markup='<div class="row">'+button('↶ Rückgängig','history-undo','aria-label="Rückgängig" '+(!historyPast.length||outputState.enabled?'disabled':''))+button('↷ Wiederholen','history-redo','aria-label="Wiederholen" '+(!historyFuture.length||outputState.enabled?'disabled':''))+button('Sicherungen','backups-open')+'</div><div class="row">'+(tab===3?'<strong class="'+(dirty?'draft-dirty':'')+'">'+(dirty?'Step geändert · noch nicht gespeichert':'Step gespeichert')+'</strong>'+button('Step speichern','setup-update',(dirty?'class="primary" ':'')+(previewIndex!==null||!data.lights.length?'disabled':'')):'')+'<small role="status">'+esc(workflowMessage)+'</small></div>';
  if(bar.innerHTML!==markup)bar.innerHTML=markup;
- const status=document.querySelector('#status');if(status){let message=storageError?'Speichern nicht verfügbar':override==='black'?'● BLACKOUT':outputState.error?'● Verbindung verloren':outputState.enabled?(outputState.subscribed?'● DMX-Ausgabe aktiv':'◌ Ausgabe gestartet · warte auf Node'):'○ Nur Vorschau · keine DMX-Ausgabe';status.textContent=message;status.dataset.state=override==='black'||outputState.error||storageError?'alert':outputState.enabled?'live':'preview';}
+ paintOutputStatus();
  updatePlaybackProgress();
 }
 function stepColors(step){return [...new Set(Object.values(step.values||{}).filter(value=>value.level>0).map(value=>value.color))].slice(0,8);}
@@ -3004,7 +3231,11 @@ function updatePlaybackProgress(){
  else if(auto&&liveScenes().length){const scenes=liveScenes(),index=scenes.findIndex(item=>item.id===scene.id);next=scenes[(index+1)%scenes.length].name;}else if(!scene.loop)next='Wiedergabe endet';
  nextLabel.textContent='Danach: '+next;
 }
-const workflowSave=save;save=function(){workflowSave();if(!workflowRestoring){recordHistory();if(Date.now()-backupLastTime>30000)createBackup();}refreshWorkflow();};
+function afterShowSave(){
+ if(!workflowRestoring){recordHistory();if(Date.now()-backupLastTime>30000)createBackup();}
+ refreshWorkflow();
+}
+const workflowSave=save;save=function(){if(workflowSave())afterShowSave();};
 const workflowApply=applySetupValue;applySetupValue=function(...args){workflowApply(...args);recordHistory();};
 const workflowReset=resetSelectedLights;resetSelectedLights=function(){workflowReset();recordHistory();};
 const workflowRender=render;render=function(){workflowRender();refreshWorkflow();};
@@ -3178,7 +3409,7 @@ function applyPerformLock(){
  root.querySelectorAll('button,input,select').forEach(control=>{if(!['perform-lock','black','performance-stop'].includes(control.dataset.action))control.disabled=true;});
 }
 const enhancedMasterPanel=masterPanel;masterPanel=function(){const extras=masterExtras(),index=extras.indexOf('<section');return enhancedMasterPanel().replace('<h3>Master</h3>','<h3>Master</h3>'+extras.slice(0,index)).replace('<small id="live-caption"></small>','<small id="live-caption"></small>'+extras.slice(index));};
-const enhancedMasterOutput=outputFrame;outputFrame=function(){if(masterFlash&&override!=='black')return applyGroupMasters(encodeFrame(null,'white',100));return enhancedMasterOutput();};
+const enhancedMasterOutput=outputFrame;outputFrame=function(){if(masterFlash&&override!=='black')return applyGroupMasters(encodeFrame(outputSourceStep(),'white',100));return enhancedMasterOutput();};
 const enhancedMasterVisual=rigDisplayValue;rigDisplayValue=function(light,step,stored=false){if(masterFlash&&override!=='black'&&!stored)return {color:'#ffffff',level:['laser','fog'].includes(fixtureKind(light))?0:100};return enhancedMasterVisual(light,step,stored);};
 const enhancedMasterRender=render;render=function(){enhancedMasterRender();applyPerformLock();paintMasterState();};
 function isPerformInteractionBlocked(target){return performLocked&&tab===2&&Boolean(target.closest?.('.perform-shell'))&&!['perform-lock','black','performance-stop'].includes(target.closest?.('[data-action]')?.dataset.action);}
@@ -3255,7 +3486,8 @@ function commitPixelPlan(plan,id=null){
  if(tab===8&&!pixelEditId&&ledDraft&&!ledDraft.bars.length)ledDraft.bars=added.map(light=>({id:light.id,reverse:false}));save();return added;
 }
 function mainOutputUniverse(){const p=data.artnet||{};return (Number(p.net)||0)*256+(Number(p.subnet)||0)*16+(Number(p.universe)||0);}
-function pixelSourceStep(){return setupToOutput?(previewIndex===null?setupDraft:current()?.steps[previewIndex]):running()?.steps[stageIndex];}
+function outputSourceStep(){return setupToOutput?(previewIndex===null?setupDraft:current()?.steps[previewIndex]):running()?.steps[stageIndex];}
+function pixelSourceStep(){return outputSourceStep();}
 function pixelColors(light,value){return Array.from({length:light.pixel.count},(_,index)=>value?.pixels?.[index]||value?.color||'#ffffff');}
 function encodePixelFrames(step,mode='',scale=master,groups=true){
  const frames={};for(const light of data.lights.filter(isPixelBar)){
