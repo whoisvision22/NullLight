@@ -1,3 +1,12 @@
+# v0.2.16 – Übersichtlicher LED-Visualizer mit 180 echten Pixeln
+
+- Neuer LED-Bereich: kompakte Bar-Liste, ein SVG-Visualizer mit Aufbaukarte, Effektwahl und separates Speichern.
+- „180 Pixel“ zeigt die gesamte ausgewählte Bar mit drei vollständig sichtbaren Reihen; alle 180 LEDs sind einzelne quadratische SVG-Elemente. „Gesamter Aufbau“ zeigt dieselben Positionen im Maßstab der Bühne.
+- Bar-Länge und -Breite sind in Metern einstellbar. Standard: 1 × 0,1 m. Auch die Symbole in den anderen Visualizern verwenden diese Abmessungen und SVG-Pixel.
+- Bekannte alte Null-Labs-60er-Profile werden bei gestoppter Ausgabe mit Sicherung auf die geplanten 180 RGBW-Pixel umgestellt. Geräte-IDs und Positionen bleiben erhalten; Art-Net-Adressen müssen am Controller abgeglichen werden. Andere individuelle 60er-Profile bleiben erhalten.
+- Bar anklicken oder die kleine Aufbaukarte verwenden, um die Pixelansicht zu wechseln. Jeder Pixel zeigt seine Streifen- und LED-Nummer.
+- Farben, Tempo und Größe stehen direkt unter der Vorschau; weitere Einstellungen sind einklappbar. Szenennamen bleiben beim Wechsel von Effekten erhalten.
+
 # v0.2.15 – MCP-Programmierung und lokale Pi-DMX-Ausgabe
 
 - Veröffentlicht Woodwarths bereits übernommene Änderungen aus PR #3 als neue Update-Version.
