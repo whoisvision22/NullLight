@@ -8,7 +8,7 @@ Lichtsteuerung mit violetter Oberfläche, Szenenprogrammierung und einer 2D-/3D-
 
 - **Mac-App:** ZIP entpacken und NullLight.app in Programme kopieren. Enthält Art-Net-Ausgabe und Updates über GitHub. Die App ist ad-hoc signiert und nicht von Apple notarisiert; beim ersten Start gegebenenfalls Rechtsklick → Öffnen verwenden.
 - **Windows-Demo:** ZIP vollständig entpacken und NullLight-starten.cmd öffnen. Alternativ NullLight.html im Browser öffnen. Keine Installation nötig. Diese Demo sendet keine echten DMX-/Art-Net-Daten.
-- **Raspberry Pi:** Linux-Server mit Art-Net-Ausgabe, Bedienung im lokalen oder entfernten Browser und optionalem Benutzerdienst. Installation und CDJ-3000-Verbindung: [Raspberry-Pi-Anleitung](docs/RASPBERRY-PI.md).
+- **Raspberry Pi:** Linux-Server mit lokaler DMX-Ausgabe über OLA für UART-HAT oder USB-Adapter sowie Art-Net. Bedienung im Browser. [Raspberry-Pi-Anleitung](docs/RASPBERRY-PI.md)
 
 v18 ergänzt passiven Pioneer-CDJ-3000-Beatempfang und einen MCP-Server zur
 Fernsteuerung bestehender Szenen. [MCP einrichten](docs/MCP.md).
@@ -56,7 +56,8 @@ Steps können gezogen oder mit den Pfeilen sortiert werden. Alt/Option beim Able
 - Einklappbare Master-Gruppen zur gemeinsamen Helligkeitssteuerung.
 - Optionaler OpenAI-Szenenassistent mit eigenem API-Schlüssel und Vorschau vor Übernahme.
 - CDJ-Beatsteuerung für vorhandene Szenen: 1, 2, 4, 8 oder 16 Beats pro Step, Playerwahl und Blackout bei Signalausfall.
-- MCP über stdio: Status, Szenenstart, Master, Blackout und Stopp mit Freigabe in der Oberfläche.
+- MCP über stdio: Status, Wiedergabe und Programmierung von Scheinwerfern, Szenen und Steps mit Freigabe in der Oberfläche. [MCP einrichten](docs/MCP.md)
+- Moving Heads mit frei belegbarer DMX-Kanalfolge, Pan/Tilt-Reglern und 16-Bit-Überblendung bei belegten Feinkanälen.
 
 Shows bleiben im jeweiligen Browser bzw. der Mac-App gespeichert. Unter **Verbindung → Show exportieren / Show laden** lassen sie sich sichern und übertragen.
 

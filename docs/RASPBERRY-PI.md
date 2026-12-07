@@ -1,9 +1,8 @@
-# Raspberry Pi und Pioneer CDJ-3000
+# Raspberry Pi, DMX und Pioneer CDJ-3000
 
-NullLight v18 nutzt die vorhandene Ruby-Art-Net-Engine auch auf Linux.
 Vorgesehen sind Raspberry Pi 4/5 mit Raspberry Pi OS 64-bit, Ruby und WEBrick.
-Der Code wurde mit simulierten CDJ-Paketen und lokalen UDP-/HTTP-Verbindungen geprüft;
-ein Test mit echtem Raspberry Pi, CDJ-3000 und Art-Net-Node steht noch aus.
+Der Server kann DMX über einen auf dem Pi laufenden OLA-Dienst oder über einen
+Art-Net-Node ausgeben. Die Oberfläche läuft im Browser.
 
 ## Installation und lokaler Start
 
@@ -18,10 +17,40 @@ sh native/raspberrypi/start.sh
 Die ausgegebene URL mit Sitzungsschlüssel im Browser öffnen. Der Server bindet
 standardmäßig an 127.0.0.1. Der Schlüssel wird mit eingeschränkten Dateirechten
 unter `~/.local/state/nulllight/session.key` gespeichert und bleibt bei Neustarts gleich.
-In Verbindung den Art-Net-Node und die Ethernet-Schnittstelle des Pi auswählen.
-Art-Net verwendet UDP 6454. Ein Art-Net-zu-DMX-Node wird benötigt; GPIO- oder
-USB-DMX-Ausgabe ist in dieser Version nicht enthalten. Der Node muss auf ArtPoll
-mit einem ArtPollReply für das gewählte Universum antworten.
+
+## DMX-HAT oder USB-DMX über OLA
+
+```sh
+sudo apt install ola
+```
+
+1. Für einen UART-HAT den seriellen Port und die HAT-Schalter gemäß der Anleitung
+   zur Platinenrevision konfigurieren. Der Hersteller des
+   [Zihatec RS422/RS485 HAT](https://www.hwhardsoft.de/deutsch/projekte/rs485-shield/)
+   dokumentiert DMX512-Ausgabe mit dem Raspberry Pi 4 und dem nativen UART-Plugin
+   von OLA. Die Raspberry-Pi-Konsole darf den UART des HATs nicht belegen.
+   Für den [ENTTEC Open DMX USB](https://docs.openlighting.org/ola/conf/ola-ftdidmx.conf.html)
+   stattdessen das FTDI-USB-DMX-Plugin von OLA verwenden.
+2. In [OLA](https://www.openlighting.org/ola/getting-started/using-ola/) auf Port
+   9090 ein Universum anlegen, zum Beispiel **1**. Genau den Ausgang des HATs
+   oder USB-Adapters und keine Eingänge zuordnen. In der OLA-DMX-Konsole einen
+   Kanal am Scheinwerfer prüfen und die Testwerte danach auf null stellen.
+3. In NullLight unter **Verbindung → Lokales DMX über OLA** dasselbe Universum
+   wählen und **Lokale DMX-Ausgabe starten**. Einen angeschlossenen
+   RGBW-Scheinwerfer mit seiner tatsächlichen DMX-Adresse und Kanalfolge anlegen.
+
+Diese Ausgabe unterstützt ein Universum mit 512 Kanälen. DMX-Kanal-Mapping
+funktioniert. Art-Net-Mapping und Pixelbars benötigen den Art-Net-Ausgang.
+NullLight übergibt Frames per HTTP an `127.0.0.1:9090`. Bei einem anderen
+lokalen OLA-Port setzt du `NULLLIGHT_OLA_PORT` vor dem Start. Die NullLight-Anzeige
+bestätigt die Annahme der Frames durch OLA. Den Pegel am physischen Ausgang und
+das Verhalten der Scheinwerfer bei Verbindungsverlust am Aufbau prüfen.
+
+## Art-Net-Ausgabe
+
+In **Verbindung → Art-Net über LAN** den Node und die Ethernet-Schnittstelle
+auswählen. Der Node muss auf UDP-Port 6454 mit einem ArtPollReply für das
+gewählte Universum antworten.
 
 ## Bedienung über das LAN
 

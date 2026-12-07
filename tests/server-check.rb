@@ -15,7 +15,27 @@ Dir.mktmpdir('nulllight-pi-check-') do |state|
   port_socket = TCPServer.new('127.0.0.1', 0)
   port = port_socket.addr[1]
   port_socket.close
-  env = { 'NULLLIGHT_STATE_DIR' => state, 'NULLLIGHT_PORT' => port.to_s, 'NULLLIGHT_BIND' => '127.0.0.1' }
+  ola_frames = Queue.new
+  ola_patched = false
+  ola_online = true
+  ola_server = WEBrick::HTTPServer.new(BindAddress: '127.0.0.1', Port: 0,
+                                       Logger: WEBrick::Log.new(File::NULL), AccessLog: [])
+  ola_server.mount_proc('/json/universe_info') do |request, response|
+    assert(request.query['id'] == '1', 'Falsches OLA-Universum abgefragt.')
+    response.body = JSON.generate(id: 1, input_ports: [], output_ports: ola_patched ? [{ id: '1-O-0' }] : [])
+  end
+  ola_server.mount_proc('/set_dmx') do |request, response|
+    assert(request.request_method == 'POST' && request.query['u'] == '1', 'Ungültige OLA-Anfrage.')
+    if ola_online
+      ola_frames << request.query.fetch('d').split(',').map(&:to_i)
+      response.body = 'ok'
+    else
+      response.status = 503
+    end
+  end
+  ola_thread = Thread.new { ola_server.start }
+  env = { 'NULLLIGHT_STATE_DIR' => state, 'NULLLIGHT_PORT' => port.to_s, 'NULLLIGHT_BIND' => '127.0.0.1',
+          'NULLLIGHT_OLA_PORT' => ola_server.listeners.first.addr[1].to_s }
   stdin, stdout, stderr, process = Open3.popen3(env, RbConfig.ruby, 'native/raspberrypi/server.rb')
   begin
     url = Timeout.timeout(10) { stdout.gets }
@@ -70,11 +90,49 @@ Dir.mktmpdir('nulllight-pi-check-') do |state|
     assert(request.call('/api/ai/status',nil,false).code == '400', 'KI-Status ohne Sitzung erreichbar.')
     assert(request.call('/api/ai/generate',{'prompt'=>'Test','fixtures'=>[]}).code == '400','Ungültiger KI-Kontext akzeptiert.')
     assert(request.call('/api/frame',{'channels'=>Array.new(512,0),'pixelFrames'=>{'1'=>Array.new(512,10)}}).code == '200','Pixel-Frames werden nicht angenommen.')
-    puts 'Passed: real Pi server, private session, host/origin checks, interfaces, version, CDJ API and acknowledged MCP bridge.'
+    assert(request.call('/api/frame',{'channels'=>Array.new(512,0),'blackout'=>true}).code == '200','Blackout-Flag wird nicht angenommen.')
+    assert(request.call('/api/frame',{'channels'=>Array.new(512,0),'blackout'=>'true'}).code == '400','Ungültiges Blackout-Flag wird angenommen.')
+
+    ola_config = { transport: 'ola', universe: 1 }
+    assert(request.call('/api/enable', ola_config).code == '400', 'OLA-Ausgabe ohne zugeordneten Port gestartet.')
+    ola_patched = true
+    ola_frame = lambda { |expected| Timeout.timeout(5) { loop { break if ola_frames.pop == expected } } }
+    zero = Array.new(512, 0)
+    colors = [11, 22, 33, 44] + Array.new(508, 0)
+    enabled = JSON.parse(request.call('/api/enable', ola_config).body)
+    assert(enabled['enabled'] && enabled['transport'] == 'ola' && enabled['universe'] == 1, 'OLA-Ausgabestatus falsch.')
+    locked = request.call('/api/control', { action: 'save_scene', args: { name: 'Test' } })
+    assert(locked.code == '400' && JSON.parse(locked.body)['error'].include?('DMX-Ausgabe stoppen'), 'MCP-Programmierung bei laufender Ausgabe zugelassen.')
+    ola_frame.call(zero)
+    assert(request.call('/api/frame', { channels: colors, pixelFrames: { '1' => zero } }).code == '400',
+           'OLA hat zusätzliche Pixel-Universen angenommen.')
+    assert(request.call('/api/frame', { channels: colors }).code == '200', 'RGBW-Frame abgelehnt.')
+    ola_frame.call(colors)
+    assert(request.call('/api/frame', { channels: colors, blackout: true }).code == '200', 'OLA-Blackout abgelehnt.')
+    ola_frame.call(zero)
+    request.call('/api/frame', { channels: colors })
+    ola_frame.call(colors)
+
+    ola_online = false
+    stopped = JSON.parse(request.call('/api/stop', {}).body)
+    assert(!stopped['enabled'] && stopped['blackoutPending'] && stopped['error'], 'Fehler beim Stop-Blackout fehlt.')
+    ola_online = true
+    ola_frame.call(zero)
+    assert(!JSON.parse(request.call('/api/status').body)['blackoutPending'], 'Blackout-Wiederholung nicht bestätigt.')
+
+    assert(request.call('/api/enable', ola_config).code == '200', 'OLA-Ausgabe lässt sich nicht erneut starten.')
+    ola_frame.call(zero)
+    request.call('/api/frame', { channels: colors })
+    ola_frame.call(colors)
+    ola_frame.call(zero)
+    assert(!JSON.parse(request.call('/api/status').body)['enabled'], 'OLA-Watchdog hat die Ausgabe nicht gestoppt.')
+    puts 'Passed: Pi server and OLA loopback, RGBW, full-frame blackout, stop recovery, watchdog and MCP bridge.'
   ensure
     Process.kill(Gem.win_platform? ? 'KILL' : 'TERM', process.pid) if process.alive?
     process.join(5)
     Process.kill('KILL', process.pid) if process.alive?
     [stdin, stdout, stderr].each(&:close)
+    ola_server.shutdown
+    ola_thread.join
   end
 end

@@ -2,13 +2,38 @@
 // MCP stdio transport: one JSON-RPC message per line, stdout contains only protocol.
 const readline=require('node:readline'),fs=require('node:fs'),path=require('node:path'),os=require('node:os');
 const version=require('../../package.json').version;
-const schema=(properties={})=>({type:'object',properties,required:Object.keys(properties),additionalProperties:false});
+const schema=(properties={},required=Object.keys(properties))=>({type:'object',properties,required,additionalProperties:false});
+const identifier={type:'string',pattern:'^[-a-zA-Z0-9]+$'};
+const text=maxLength=>({type:'string',minLength:1,maxLength});
+const range=(minimum,maximum,type='number')=>({type,minimum,maximum});
+const list=(items,maxItems,minItems=0)=>({type:'array',items,minItems,maxItems});
+const toggle={type:'boolean'};
+const fixtureValue=schema({
+ fixtureId:identifier,level:range(0,100),color:{type:'string',pattern:'^#[0-9a-fA-F]{6}$'},
+ white:range(0,100),strobe:range(0,255,'integer'),
+ channels:list(schema({channel:range(1,512,'integer'),value:range(0,255,'integer')}),512)
+},['fixtureId']);
+const step=schema({
+ fade:range(0,120),hold:range(0.1,120),beats:range(1,32,'integer'),
+ darkAfter:toggle,darkHold:range(0.1,120),fixtures:list(fixtureValue,512)
+},[]);
 const tools=[
  {name:'nulllight_status',description:'Read Art-Net/CDJ status and the active browser show: scenes, fixtures, playback and master.',inputSchema:schema(),annotations:{readOnlyHint:true}},
- {name:'nulllight_play_scene',description:'Start an existing programmed scene by its ID. This can turn on connected lights. Requires remote control enabled in the active UI.',inputSchema:schema({sceneId:{type:'string',pattern:'^[-a-zA-Z0-9]+$'}})},
+ {name:'nulllight_play_scene',description:'Start an existing programmed scene by its ID. This can turn on connected lights. Requires remote control enabled in the active UI.',inputSchema:schema({sceneId:identifier})},
  {name:'nulllight_blackout',description:'Set manual blackout until a scene is started or blackout is released in the UI.',inputSchema:schema()},
  {name:'nulllight_stop',description:'Stop playback and set manual blackout.',inputSchema:schema()},
- {name:'nulllight_set_master',description:'Set master brightness from 0 to 100 percent.',inputSchema:schema({level:{type:'number',minimum:0,maximum:100}})}
+ {name:'nulllight_set_master',description:'Set master brightness from 0 to 100 percent.',inputSchema:schema({level:range(0,100)})},
+ {name:'nulllight_add_fixture',description:'Add one DMX fixture to the open show with output stopped. Use the actual channel order from the device manual. Moving-head channels can use PAN, PAN_FINE, TILT, TILT_FINE, PAN_SPEED, and U for other raw channels.',inputSchema:schema({
+  name:text(60),address:range(1,512,'integer'),mapping:text(8192),type:{type:'string',enum:['par','panel','moving','strip','strobe','laser','fog']},
+  group:text(60)
+ },['name','address','mapping','type'])},
+ {name:'nulllight_get_scene',description:'Read a saved scene and optionally one numbered step, including raw DMX channel values (1-based). Requires remote control enabled.',inputSchema:schema({sceneId:identifier,stepNumber:range(1,4096,'integer')},['sceneId']),annotations:{readOnlyHint:true}},
+ {name:'nulllight_save_scene',description:'Create or update a scene in the open show with output stopped. Use a stable sceneId for retries. Omit steps to retain existing steps, or supply the complete ordered list to replace them.',inputSchema:schema({
+  sceneId:identifier,name:text(50),bank:text(40),loop:toggle,live:toggle,steps:list(step,128,1)
+ },['name'])},
+ {name:'nulllight_set_step',description:'Edit a numbered step or append at step count plus one, with output stopped. Step numbers and DMX channel offsets start at 1. Replace the settings for listed fixtures and keep other fixture settings.',inputSchema:schema({
+  sceneId:identifier,stepNumber:range(1,4096,'integer'),step
+ })}
 ];
 let initialized=false,ready=false;
 function connection(){
@@ -30,10 +55,34 @@ async function api(route,body){
 function validate(name,args){
  const tool=tools.find(item=>item.name===name);
  if(!tool)throw new Error('Unbekanntes Werkzeug.');
- if(!args||typeof args!=='object'||Array.isArray(args))throw new Error('Argumente müssen ein Objekt sein.');
- if(Object.keys(args).some(key=>!Object.hasOwn(tool.inputSchema.properties,key)))throw new Error('Unbekanntes Argument.');
- if(name==='nulllight_play_scene'&&(typeof args.sceneId!=='string'||!/^[-a-zA-Z0-9]+$/.test(args.sceneId)))throw new Error('Ungültige Szenen-ID.');
- if(name==='nulllight_set_master'&&(!Number.isFinite(args.level)||args.level<0||args.level>100))throw new Error('Ungültige Helligkeit.');
+ validateValue(tool.inputSchema,args,'Argumente');
+}
+function validateValue(rule,value,label){
+ const invalid=()=>{throw new Error('Ungültiger Wert für '+label+'.');};
+ switch(rule.type){
+  case 'object':
+   if(!value||typeof value!=='object'||Array.isArray(value))invalid();
+   for(const key of rule.required)if(!Object.hasOwn(value,key))throw new Error(label+'.'+key+' fehlt.');
+   for(const [key,item] of Object.entries(value)){
+    if(!Object.hasOwn(rule.properties,key))throw new Error('Unbekanntes Argument: '+label+'.'+key+'.');
+    validateValue(rule.properties[key],item,label+'.'+key);
+   }
+   break;
+  case 'array':
+   if(!Array.isArray(value)||value.length<rule.minItems||value.length>rule.maxItems)invalid();
+   value.forEach((item,index)=>validateValue(rule.items,item,label+'['+index+']'));
+   break;
+  case 'string':
+   if(typeof value!=='string'||value.trim().length<(rule.minLength??0)||value.length>(rule.maxLength??Infinity)||
+      (rule.pattern&&!new RegExp(rule.pattern).test(value))||(rule.enum&&!rule.enum.includes(value)))invalid();
+   break;
+  case 'boolean':
+   if(typeof value!=='boolean')invalid();
+   break;
+  default:
+   if(!Number.isFinite(value)||value<rule.minimum||value>rule.maximum||
+      (rule.type==='integer'&&!Number.isInteger(value)))invalid();
+ }
 }
 async function handle(request){
  if(!request||request.jsonrpc!=='2.0'||typeof request.method!=='string'||Array.isArray(request))return {jsonrpc:'2.0',id:request?.id??null,error:{code:-32600,message:'Invalid Request'}};
@@ -47,7 +96,7 @@ async function handle(request){
   if(initialized)return fail(-32600,'Already initialized');
   if(typeof request.params?.protocolVersion!=='string')return fail(-32602,'protocolVersion required');
   initialized=true;
-  return reply({protocolVersion:'2025-06-18',capabilities:{tools:{listChanged:false}},serverInfo:{name:'nulllight',version},instructions:'Read status before controlling the show. Acknowledge that actions affect real lights. Remote control must be enabled in the active NullLight UI.'});
+  return reply({protocolVersion:'2025-06-18',capabilities:{tools:{listChanged:false}},serverInfo:{name:'nulllight',version},instructions:'Read status before controlling the show. Remote control must be enabled in the active NullLight UI. Stop hardware output before programming. Playback commands can affect connected lights.'});
  }
  if(request.method==='ping')return reply({});
  if(!ready)return fail(-32000,'Initialize first');

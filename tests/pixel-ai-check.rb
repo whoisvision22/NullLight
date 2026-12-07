@@ -15,19 +15,31 @@ rejects('Invalid channel count accepted'){sender.frame(channels,{'1'=>[1]})}
 rejects('Invalid channel value accepted'){sender.frame(channels,{'1'=>Array.new(512,300)})}
 assert(sender.mapped_frames[5][0]==100,'Invalid request changed buffers')
 class PixelTestSocket
+ attr_reader :sent
+ def initialize;@sent=[];end
+ def send(packet,*);@sent << ArtNet.read_dmx(packet);end
  def close;@closed=true;end
  def closed?;!!@closed;end
 end
 sender.instance_variable_set(:@enabled,true)
-sender.instance_variable_set(:@socket,PixelTestSocket.new)
-sender.define_singleton_method(:subscribed?){|_address|true}
-sent=[]
-sender.define_singleton_method(:send_frame){|frame,address=0|sent << [address,frame.dup]}
+socket=PixelTestSocket.new
+sender.instance_variable_set(:@socket,socket)
+clock=100.0
+sender.define_singleton_method(:now){clock}
+sender.instance_variable_set(:@subscriptions,{0=>clock,1=>clock,5=>clock})
 rejects('Pixel universe overwrote main output'){sender.frame(channels,{'0'=>channels})}
+sender.send_frame(pixels['5'],5)
+sender.send_frame(pixels['1'],1)
+sender.send_frame(channels,0)
+socket.sent.clear
+clock+=10.1
 sender.frame(channels,{'1'=>pixels['1']})
-assert(sent.count{|address,frame|address==5&&frame.all?(&:zero?)}==3,'Removed pixel universe did not receive blackout')
-sent.clear;sender.stop
-assert(sent.map(&:first).sort==[0,0,0,1,1,1],'Stop did not blackout normal and pixel universes')
+assert(socket.sent.map{|frame|frame[:address]}==[5,5,5],'Removed pixel universe did not receive blackout after discovery expired')
+assert(socket.sent.all?{|frame|frame[:channels].all?(&:zero?)},'Removed pixel universe received nonzero output')
+socket.sent.clear
+sender.stop
+assert(socket.sent.map{|frame|frame[:address]}.sort==[0,0,0,1,1,1],'Stop did not blackout previously used universes after discovery expired')
+assert(socket.sent.all?{|frame|frame[:channels].all?(&:zero?)},'Stop sent nonzero output')
 
 ai=NullLightSceneAI.new
 ai.configure('apiKey'=>'')
