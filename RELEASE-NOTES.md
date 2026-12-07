@@ -1,3 +1,12 @@
+# v0.2.15 – MCP-Programmierung und lokale Pi-DMX-Ausgabe
+
+- Veröffentlicht Woodwarths bereits übernommene Änderungen aus PR #3 als neue Update-Version.
+- MCP kann bei gestoppter Ausgabe Geräte, Szenen und Steps anlegen und bearbeiten; die Freigabe erfolgt weiter in der geöffneten Oberfläche.
+- Moving-Head-Profile unterstützen Pan/Tilt-Kanäle und Feinauflösung.
+- Raspberry Pi: lokale DMX-Ausgabe für ein Universum über einen in OLA eingerichteten HAT oder USB-Adapter. Pixelbars bleiben bei Art-Net.
+- Verbesserte Anzeige fehlender Art-Net-Universen sowie Blackout beim Stoppen und bei verlorenen Verbindungen.
+- Mac, Windows-Demo und Pi-Paket erhalten eine einheitliche Versionsnummer; das Mac-Update wird regulär über den vorhandenen Updater angeboten.
+
 # v0.2.14 – Pixel wieder deutlich sichtbar
 
 - Quadratische Kästchen in der Pixel-Lupe. „Pixel groß“ vergrößert die gemeinsame 2D-Bühne; Hintergrund ziehen verschiebt sie, „Übersicht“ passt wieder alles ein.
