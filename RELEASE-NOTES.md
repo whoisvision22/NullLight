@@ -1,3 +1,11 @@
+# v0.2.18 – LED-Effektwerkstatt mit mehr Funkeln
+
+- Acht neue Effekte: Glitzer, Sternenstaub, Glühwürmchen, Funkenregen, Kometenschauer, Funkenringe, Glut und Konfetti. Vorhandene Effekte bleiben erhalten.
+- Neue Effektwerkstatt mit Kategorien, Suche, Favoriten, kurzen Beschreibungen und sechs fertigen Startvorlagen. Farbflächen stehen separat; Funkeln und Partikel stehen im Vordergrund.
+- Passende Einstellungen neben der Effektwahl: Dichte, Nachleuchten, Akzentfarbe, Geschwindigkeit und Helligkeit. „Neu mischen“ erzeugt ein anderes reproduzierbares Zufallsmuster.
+- Kompakte 180-Pixel-Vorschau mit Neustart und Zeitregler zum Anhalten und Prüfen einzelner Momente. Drei Reihen und Aufbaupositionen bleiben erhalten.
+- Neue Partikel unterstützen gemeinsame oder versetzte Reihen, einzelne Streifen, parallel laufende Bars und das Speichern als endlose Perform-Szene. Die Vorschau gibt weiterhin kein DMX aus.
+
 # v0.2.17 – Kompakter arbeiten und Geräte leichter finden
 
 - Visualizer mit kleiner, mittlerer oder großer Höhe, einer Zoom-Leiste und aufklappbarem Ansicht-Menü. Einpassen richtet die Kamera auf die platzierten Geräte aus; dieselbe Kamera bleibt beim Reiterwechsel erhalten.
