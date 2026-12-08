@@ -6,7 +6,7 @@ run('selectProgramStep(2,false);loadSetupStep();setProgramTiming("fade",1.25)');
 run('data.masterGroups[0].collapsed=true;data.masterGroupsCollapsed=true');assert.equal(run('validateShow(data).masterGroups[0].collapsed'),true);assert.equal(run('validateShow(data).masterGroupsCollapsed'),true);
 run('tab=2;bankFilter="";render()');assert.equal((nodes.get('#screen').innerHTML.match(/class="performance-number"/g)||[]).length,48);
 run('createPerformanceSlot(48)');assert.equal(run('tab'),3);assert.equal(run('current().buttonNumber'),48);assert.equal(run('performanceNumber(current())'),48);assert.equal(run('performanceNumber(data.scenes[0])'),1);assert.equal(run('current().live'),false);
-run('tab=2;render()');assert(nodes.get('#screen').innerHTML.includes('Button 48 programmieren'));
+run('tab=2;render()');assert(/Pattern [A-Z]+48 programmieren/.test(nodes.get('#screen').innerHTML));
 
 run('data.savedLayouts=[];data.activeLayoutId=null;data.lights[0].inLayout=true;data.lights[0].tilt={x:20,y:30,z:40};storeLayout("Bühne A")');
 const firstLayout=run('data.activeLayoutId');

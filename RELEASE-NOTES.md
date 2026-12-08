@@ -1,3 +1,9 @@
+# v0.2.20 – Pattern-Adressen auch in Wiedergabereihenfolgen
+
+- Reihenfolgen zeigen dieselben Bank-/Pattern-Adressen wie alle anderen Reiter (z. B. A01 und B01), statt alter globaler Buttonnummern.
+- Leere Pattern-Tasten tragen ihre vollständige Bank-/Pattern-Adresse auch in der Bedienhilfe.
+- Enthält die Effekt-Kombinationen, das gemeinsame Banksystem, die korrigierte Aufbaufläche und Mikrofon-BPM aus v0.2.19. Mac weiterhin einmalig vollständig herunterladen wegen der neuen Mikrofon-Freigabe (Bootstrap 4).
+
 # v0.2.19 – Kombinierte Effekte, gemeinsame Banks und Mikrofon-BPM
 
 - Bis zu acht LED-Effekte gleichzeitig pro Pattern: einzeln ein-/ausschalten, bearbeiten und mit Stärke, Addition, hellstem Wert oder Maske mischen. Die Kombination wird als ein Pattern gespeichert und in Perform abgespielt.
