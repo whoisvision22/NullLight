@@ -13,7 +13,7 @@ require 'rbconfig'
 
 class NullLightUpdater
   class Cancelled < StandardError; end
-  BOOTSTRAP = 3
+  BOOTSTRAP = 4
   FILES = %w[NullLight.html artnet.rb routing.rb scene_ai.rb updater.rb version.json].freeze
   MAX_BYTES = 8 * 1024 * 1024
   FEED = 'https://github.com/whoisvision22/NullLight/releases/latest/download/NullLight-update.json'

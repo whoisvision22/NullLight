@@ -1,3 +1,13 @@
+# v0.2.19 – Kombinierte Effekte, gemeinsame Banks und Mikrofon-BPM
+
+- Bis zu acht LED-Effekte gleichzeitig pro Pattern: einzeln ein-/ausschalten, bearbeiten und mit Stärke, Addition, hellstem Wert oder Maske mischen. Die Kombination wird als ein Pattern gespeichert und in Perform abgespielt.
+- Fünf deutlich anders aufgebaute Effekte: Schachbrett, Harter Aufbau, Einzelpixel-Pingpong, Gewitter und Zwei-Zonen-Wechsel. Vorhandene Funkel- und Partikeleffekte bleiben verfügbar.
+- Gemeinsame Bankleiste über alle Reiter: A, B, C … und banklokale Patterns 01–48. Namen und bestehende Szenen bleiben erhalten; jede Bank hat eigene Nummern. Belegte Zielplätze werden geschützt, zusätzliche vorhandene Patternplätze bleiben zugänglich.
+- Repariertes Perform-Raster: gefüllte und leere Patterns haben dieselbe Höhe; Optionsmenüs sitzen auf der jeweiligen Taste.
+- Aufbau zeigt wieder die vollständige Grundfläche. Bei 8 m sind alle 8 m sichtbar und über den gleichen Maßstab platzierbar; automatische Ausschnittanpassung begrenzt den Aufbau nicht mehr. X-/Y-Positionen können zusätzlich exakt in Metern eingegeben werden.
+- Lokale BPM-Erkennung über auswählbaren Mikrofon-/Audioeingang mit Pegel, Sicherheit und Halb-/Doppeltempo. Tempoübernahme ist separat einschaltbar und wartet auf stabile Erkennung. Kein Audio wird aufgenommen oder übertragen. Unregelmäßige Musik und Halb-/Doppeltempo können manuelle Korrektur erfordern.
+- Mac: vollständigen Download v0.2.19 installieren, da der Mikrofon-Berechtigungseintrag eine neue App-Hülle erfordert (Bootstrap 4). Anschließend sind normale Updates wieder möglich. Mikrofonfreigabe erfolgt erst nach dem Starten der Funktion. Windows-Demo nutzt die Mikrofonfreigabe des Browsers; beim Pi sind localhost oder HTTPS für Browser-Audio erforderlich.
+
 # v0.2.18 – LED-Effektwerkstatt mit mehr Funkeln
 
 - Acht neue Effekte: Glitzer, Sternenstaub, Glühwürmchen, Funkenregen, Kometenschauer, Funkenringe, Glut und Konfetti. Vorhandene Effekte bleiben erhalten.

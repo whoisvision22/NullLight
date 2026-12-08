@@ -146,3 +146,12 @@ Alle Pixel sind einzeln gezeichnete SVG-Quadrate mit sichtbaren Umrissen, auch w
 Beim ersten Öffnen werden bekannte, alte Null-Labs-Profile mit 60 Pixeln bei gestoppter Ausgabe auf 3 × 60 RGBW umgestellt. Vorher wird eine lokale Sicherung angelegt. IDs, Positionen und Szenen bleiben erhalten; Art-Net-Universen werden auf freie Paare verteilt und müssen mit dem Controller übereinstimmen. Andere individuelle RGB-Profile werden nicht automatisch geändert. Bei aktiver Ausgabe erfolgt keine Umstellung.
 
 Für Sparkle, Lauflicht und andere Effekte Farben, Zeit und Dichte direkt einstellen; Streifen-Modi, Helligkeit, W und BPM befinden sich unter den weiteren Einstellungen. Rechts den Effekt mit Namen und Bank speichern, anschließend in Perform starten.
+
+
+## Banks, Patterns und Effekt-Kombinationen (v0.2.19)
+
+Die gemeinsame Bankleiste verwendet Buchstaben und nummerierte Patternplätze (A01, A02, B01 …). Die vorhandenen Bank- und Szenennamen bleiben als Beschriftung erhalten. Jeder Aufbau behält seine eigenen Banks und Patterns. Der Zielplatz für die LED-Effektwerkstatt wird oben gewählt; ein belegtes fremdes Pattern wird nicht still überschrieben.
+
+In der Effektwerkstatt schaltet ein Klick auf eine Effektkarte den Effekt zur Kombination hinzu oder aus. Die Liste zeigt bis zu acht Effekte; dort wählt man die zu bearbeitende Ebene, ihre Stärke und die Mischung (Addition, hellster Wert oder Maske). Die Kombination wird als ein Pattern gespeichert.
+
+BPM per Mikrofon befindet sich aufklappbar im Perform-Master und auf der LED-Seite. Zuerst einschalten und Mikrofonzugriff erlauben. Die separate Tempoübernahme wartet auf drei sichere Messungen. Audio bleibt lokal und wird nicht gespeichert. Bei Half-/Double-Time die Korrekturtasten verwenden. Die Mac-Version benötigt einmalig den vollständigen Download v0.2.19 wegen der Mikrofon-Berechtigung im App-Bundle (Bootstrap 4); alte App-Hüllen können diesen Eintrag nicht per Inhaltsupdate bekommen. Bei Browserzugriff über LAN benötigt Mikrofonzugriff HTTPS, alternativ lokal auf localhost starten.
