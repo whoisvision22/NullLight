@@ -1,3 +1,9 @@
+# v0.2.21 – Pro DJ Link und Bounce
+
+- NullLight folgt dem Tempo-Master über Deckwechsel hinweg. Die Übersicht zeigt vier Player, bei Bedarf bis zu sechs, mit BPM, Wiedergabe, Sync, Track-ID, Quelle und Beatposition.
+- Auf Mac und Pi startet unter Verbindung ein separater Beamer-Webserver mit neun Bounce-Szenen. Der Browser folgt den CDJ-Beats oder nutzt manuelles Tempo und Mikrofon.
+- Mit zwei CDJ-2000nexus am Switch geprüft. Vier gleichzeitige Decks und Übergaben im automatisierten Test. Die Windows-Demo bleibt offline.
+
 # v0.2.20 – Pattern-Adressen auch in Wiedergabereihenfolgen
 
 - Reihenfolgen zeigen dieselben Bank-/Pattern-Adressen wie alle anderen Reiter (z. B. A01 und B01), statt alter globaler Buttonnummern.

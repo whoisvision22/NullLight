@@ -21,6 +21,11 @@ run('override="";liveSnapshot.steps[2].darkAfter=true');consume(state(103,true,2
 consume(state(105,true,2));consume(state(106,true,2));assert.equal(run('playbackDark'),false);assert.equal(run('stageIndex'),0);
 consume({enabled:false,connected:false,sequence:106});assert.equal(run('djSync'),false);
 assert(run('djPanel().includes("CDJ-3000")'));
+const masterBeat=(n,id)=>consume({...state(n,true,id),selectedPlayer:'master',masterPlayer:id,decks:[{player:id,trackId:669,sourcePlayer:1,slot:3}]});
+masterBeat(107,3);run('setDJSync(true)');masterBeat(108,3);masterBeat(109,1);
+assert.equal(run('stageIndex'),1);
+assert(run('deckOverview().includes("Player 1 · MASTER") && deckOverview().includes("USB 1") && deckOverview().includes("Player 4")'));
+run('setDJSync(false)');
 run('remoteEnabled=true;executeRemote({action:"set_master",args:{level:25}})');assert.equal(run('master'),25);
 run('executeRemote({action:"play_scene",args:{sceneId:"a"}})');assert.equal(run('active'),'a');assert.equal(run('override'),'');
 run('executeRemote({action:"blackout"})');assert.equal(run('override'),'black');

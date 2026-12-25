@@ -1,6 +1,6 @@
 # NullLight
 
-Lichtsteuerung mit violetter Oberfläche, Szenenprogrammierung und einer 2D-/3D-Vorschau. Entwicklungsstand: **v0.2.16**.
+Lichtsteuerung mit violetter Oberfläche, Szenenprogrammierung und einer 2D-/3D-Vorschau. Entwicklungsstand: **v0.2.21**.
 
 ## Herunterladen
 
@@ -10,9 +10,7 @@ Lichtsteuerung mit violetter Oberfläche, Szenenprogrammierung und einer 2D-/3D-
 - **Windows-Demo:** ZIP vollständig entpacken und NullLight-starten.cmd öffnen. Alternativ NullLight.html im Browser öffnen. Keine Installation nötig. Diese Demo sendet keine echten DMX-/Art-Net-Daten.
 - **Raspberry Pi:** Linux-Server mit lokaler DMX-Ausgabe über OLA für UART-HAT oder USB-Adapter sowie Art-Net. Bedienung im Browser. [Raspberry-Pi-Anleitung](docs/RASPBERRY-PI.md)
 
-v18 ergänzt passiven Pioneer-CDJ-3000-Beatempfang und einen MCP-Server zur
-Fernsteuerung bestehender Szenen. [MCP einrichten](docs/MCP.md).
-Pi-/CDJ-Unterstützung ist mit simulierten Paketen geprüft; der Gerätetest steht noch aus.
+[Pro DJ Link und Bounce einrichten](docs/RASPBERRY-PI.md#pro-dj-link). Der Tempo-Master gibt den Beat für Szenen und neun Beamer-Visuals vor. Die Deckübersicht zeigt Quelle, Track-ID, Beatposition und Tempo. [MCP einrichten](docs/MCP.md).
 Die Downloads werden nach Übernahme und Veröffentlichung einer neuen Version aktualisiert.
 
 Der Code lässt sich ebenfalls direkt ausprobieren: NullLight-starten.cmd im Repository startet demo/NullLight.html.

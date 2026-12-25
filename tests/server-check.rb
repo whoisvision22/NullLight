@@ -64,6 +64,19 @@ Dir.mktmpdir('nulllight-pi-check-') do |state|
     assert(request.call('/api/dj/enable', { player: 1 }).code == '200', 'CDJ-Empfang startet nicht.')
     assert(JSON.parse(request.call('/api/dj/status').body)['enabled'], 'CDJ-Status falsch.')
     request.call('/api/dj/stop', {})
+    assert(request.call('/api/visuals/start', { ip: '0.0.0.0' }).code == '400', 'Wildcard freigegeben.')
+    visual = URI(JSON.parse(request.call('/api/visuals/start', { ip: '127.0.0.1' }).body).fetch('url'))
+    key = URI.decode_www_form(visual.query).to_h.fetch('key')
+    Net::HTTP.start(visual.host, visual.port, nil) do |client|
+      viewer = client.get(visual.request_uri)
+      assert(viewer.code == '200' && viewer.body.include?('BOUNCE') && !viewer.body.include?(token), 'Beamer-Seite fehlt.')
+      assert(client.get('/').code == '404' && client.get('/beat').code == '404', 'Beamer ohne Schlüssel erreichbar.')
+      headers = { 'X-Visual-Key' => key }
+      assert(client.get('/api/status', headers).code == '404', 'Steuerung im Beamer erreichbar.')
+      clock = JSON.parse(client.get('/beat', headers).body)
+      assert(clock.keys.sort == %w[age bpm connected player sequence], 'Beamer-Datenumfang falsch.')
+    end
+    assert(request.call('/api/visuals/stop', {}).code == '200', 'Beamer stoppt nicht.')
     assert(request.call('/api/control', { action: 'blackout' }).code == '400', 'MCP ohne Browser akzeptiert.')
     request.call('/api/control/poll', { state: { remoteEnabled: false } })
     assert(request.call('/api/control', { action: 'blackout' }).code == '400', 'MCP ohne Freigabe akzeptiert.')

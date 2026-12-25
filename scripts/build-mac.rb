@@ -20,6 +20,7 @@ raise 'Mac-App konnte nicht erstellt werden.' unless system('/usr/bin/osacompile
 resources = File.join(app, 'Contents', 'Resources')
 files = { 'NullLight.html' => File.binread('app/NullLight.html'), 'version.json' => JSON.generate(version: version, displayVersion: label) }
 %w[artnet.rb routing.rb scene_ai.rb updater.rb].each { |name| files[name] = File.binread(File.join('native/macos', name)) }
+files['artnet.rb'] = files.fetch('artnet.rb').sub('VISUAL_PAGE = nil') { "VISUAL_PAGE = #{File.binread('app/Bounce.html').dump}" }
 files.each { |name, content| File.binwrite(File.join(resources, name), content) }
 File.write(File.join(resources, 'update-source.json'), JSON.generate(manifest: 'https://github.com/whoisvision22/NullLight/releases/latest/download/NullLight-update.json'))
 # Ship WEBrick with the app so the user does not need to install a gem.

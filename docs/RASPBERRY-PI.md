@@ -1,4 +1,4 @@
-# Raspberry Pi, DMX und Pioneer CDJ-3000
+# Raspberry Pi, DMX und Pro DJ Link
 
 Vorgesehen sind Raspberry Pi 4/5 mit Raspberry Pi OS 64-bit, Ruby und WEBrick.
 Der Server kann DMX über einen auf dem Pi laufenden OLA-Dienst oder über einen
@@ -89,30 +89,22 @@ Stoppen: `systemctl --user stop nulllight`. Entfernen:
 Umgebung: `NULLLIGHT_BIND`, `NULLLIGHT_PORT` (Standard 49365) und
 `NULLLIGHT_STATE_DIR`. Bei geänderter Netzwerkadresse Server neu starten.
 
-## CDJ-3000 koppeln
+## Pro DJ Link
 
-1. Pi/Mac und CDJ-3000 per Ethernet im selben IPv4-Netz mit einem Switch verbinden.
-2. Rekordbox-analysierten Track am CDJ abspielen. UDP-Port 50001 muss frei und
-   im Show-LAN erreichbar sein. Andere DJ-Link-Anwendungen können ihn belegen.
-3. Unter Verbindung → Pioneer CDJ-3000 Player 1–6 wählen und Empfang starten.
-   „Erster aktiver Player“ bindet sich an den ersten sendenden Player und
-   wechselt erst nach mindestens drei Sekunden ohne dessen Beats.
-4. „Szenen mit CDJ-Beats steuern“ aktivieren. Beats pro Step wählen:
-   1, 2, 4, 8 oder 16. Eine programmierte Szene in Perform starten; ihre Steps
-   und die ausgewählten Szenen der Wiedergabeliste wechseln im gewählten Raster.
+1. CDJs und Mac oder Pi per LAN am selben Switch anschließen. Ohne Router können die Geräte automatisch Adressen im Bereich 169.254.x.x erhalten. Jeder Player braucht eine eigene Nummer.
+2. Unter Verbindung → Pro DJ Link **Tempo-Master folgen** wählen und den Empfang starten. UDP 50000–50002 müssen frei sein. NullLight meldet sich als Teilnehmer mit freier Nummer ab 7 an und liest die Statuspakete. Für den passiven Empfang auf UDP 50001 stehen die feste Wahl 1–6 und der erste aktive Player zur Verfügung.
+3. Einen in rekordbox analysierten Track starten. Die Übersicht zeigt vier Decks und bei Bedarf Player 5 und 6. MASTER folgt dem Tempo-Master der CDJs. Bei einer Übergabe läuft das Beat-Raster weiter. Track-ID, Datenträger, Quellplayer und Track-Beat hängen von den gelieferten Daten ab. Für Titel und Interpret braucht es einen zusätzlichen Datenbankabgleich.
+4. Für Licht **Szenen mit CDJ-Beats steuern** einschalten und eine Szene in Perform starten. Jeder Step und jede programmierte Dunkelphase dauert 1, 2, 4, 8 oder 16 Beats. Nach drei Sekunden ohne Beats pausieren die Steps und die Ausgabe wird dunkel. White und Blackout haben Vorrang. Nach erneutem Empfang beginnt die Zählung neu.
 
-Pitch-korrigierte BPM, Player und Beat im Takt werden angezeigt. Der Empfang
-ist passiv und sendet keine Befehle an den CDJ. Es gibt keine automatische
-Tempo-Master-Erkennung, Titelerkennung, Drop-Erkennung oder Track-Cue-Analyse.
-Die Beatfolge steuert bestehende Szenen; sie erzeugt keine neue Show.
-Eine programmierte Dunkelphase dauert ebenfalls das gewählte Beat-Raster.
-Fade-Zeiten der Steps bleiben erhalten. Bei drei Sekunden ohne Beats pausieren
-die Steps und die Ausgabe wird dunkel; nach Rückkehr beginnt das Beat-Zählen neu.
-White und Blackout haben weiter Vorrang. Nach App-/Browser-Neustart ist Sync aus.
+## Bounce am Beamer
 
-Protokollgrundlage: [Deep Symmetry, Beat-Pakete](https://djl-analysis.deepsymmetry.org/djl-analysis/beats.html).
-Pioneer DJ, CDJ und PRO DJ LINK sind Marken ihrer jeweiligen Inhaber;
-dies ist eine unabhängige, bislang nicht am Gerät verifizierte Integration.
+Unter Verbindung → Bounce die Adresse wählen und den Server starten. Für den lokalen Browser 127.0.0.1 wählen, für einen zweiten Rechner die erreichbare LAN-Adresse. Den angezeigten Link samt Schlüssel im Browser öffnen. Er gilt bis zum Serverstopp. Der separate Server liefert die Projektion und den Beat. Die Lichtsteuerung hat eine eigene Sitzung.
+
+Ein Klick zeigt die Bedienung. F schaltet Vollbild, 1–9 wählen Szenen, X wechselt die vier Trip-Szenen alle 32 Beats, A alle neun Szenen alle 64 Beats. B schaltet das Bild schwarz. Der CDJ-Empfang läuft unabhängig vom Szenen-Sync. Bei Beatverlust läuft das letzte Tempo weiter. Leertaste und Pfeiltasten wechseln zu manuellem Tempo, L zurück zu DJ Link. M nutzt ein lokales Mikrofon, wenn der Browser den Zugriff erlaubt.
+
+[Protokoll für Player-Status und Tempo-Master](https://djl-analysis.deepsymmetry.org/djl-analysis/vcdj.html) · [Beat-Pakete](https://djl-analysis.deepsymmetry.org/djl-analysis/beats.html)
+
+Pioneer DJ, CDJ und PRO DJ LINK sind Marken ihrer jeweiligen Inhaber. Dies ist eine unabhängige Integration.
 
 ## Updates
 

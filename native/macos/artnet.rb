@@ -12,8 +12,8 @@ module ArtNet
   PORT = 6454
   ID = "Art-Net\0".b.freeze
 
-  # Passive Pro DJ Link beat reception; no virtual player or commands are sent.
-  # Layout: https://djl-analysis.deepsymmetry.org/djl-analysis/beats.html
+  # Pro DJ Link: https://djl-analysis.deepsymmetry.org/djl-analysis/vcdj.html
+  # Only master tracking announces a listener. Never send transport, sync or takeover commands.
   class DJLink
     MAGIC = 'Qspt1WmJOL'.b.freeze
 
@@ -30,9 +30,163 @@ module ArtNet
       { player: player, beat: beat, bpm: bpm.round(2), name: packet[11, 20].delete("\0").force_encoding('UTF-8').scrub }
     end
 
+    # Status is unicast. Discover a CDJ on a local broadcast network before
+    # announcing our own IP and MAC to that network (including link-local LANs).
+    class MasterLink
+      attr_reader :source, :lan, :number
+
+      def initialize
+        @peers = {}
+        @decks = {}
+        @discovery = UDPSocket.new
+        @discovery.bind('0.0.0.0', 50_000)
+        @status = UDPSocket.new
+        @status.bind('0.0.0.0', 50_002)
+        @status.setsockopt(Socket::SOL_SOCKET, Socket::SO_BROADCAST, 1)
+      rescue SystemCallError
+        close
+        raise
+      end
+
+      def close
+        [@discovery, @status].compact.each { |socket| socket.close unless socket.closed? }
+      end
+
+      def self.interface_for(ip)
+        addresses = Socket.getifaddrs
+        addresses.each do |item|
+          next unless item.addr&.ipv4? && item.broadaddr&.ipv4? && item.netmask
+          local = item.addr.ip_address
+          next if item.addr.ipv4_loopback? || ip == local
+          subnet = IPAddr.new(local).mask(item.netmask.ip_address)
+          next unless subnet.include?(ip)
+          mac = hardware_address(addresses, item.name)
+          next unless mac && mac.bytesize == 6 && mac != "\0".b * 6
+          return { ip: local, broadcast: item.broadaddr.ip_address, mac: mac,
+                   subnet: subnet, index: item.ifindex }
+        end
+        nil
+      end
+
+      def self.hardware_address(addresses, name)
+        family = Socket.const_defined?(:AF_LINK) ? Socket::AF_LINK : Socket::AF_PACKET
+        link = addresses.find { |item| item.name == name && item.addr&.afamily == family }
+        return unless link
+        bytes = link.addr.to_sockaddr
+        if RUBY_PLATFORM.include?('darwin')
+          # sockaddr_dl: the interface name precedes the hardware address.
+          return bytes.byteslice(8 + bytes.getbyte(5), 6) if bytes.getbyte(6) == 6
+        elsif bytes.getbyte(11) == 6
+          return bytes.byteslice(12, 6) # Linux sockaddr_ll
+        end
+        nil
+      end
+
+      def players
+        @peers.values.map(&:first).select { |id| id.between?(1, 6) }.uniq.sort
+      end
+
+      def decks
+        @decks.values.map { |report| report[:device] }.sort_by { |device| device[:player] }
+      end
+
+      def self.announcement(lan, number)
+        MAGIC + [6, 0].pack('CC') + 'NullLight'.ljust(20, "\0") +
+          [1, 2, 54, number, 1].pack('CCnCC') + lan[:mac] +
+          IPAddr.new(lan[:ip]).hton + [2, 0, 0, 0, 1, 0].pack('C*')
+      end
+
+      def discover(packet, ip, time)
+        return unless packet.bytesize == 54 && packet.start_with?(MAGIC) && packet.getbyte(10) == 6 &&
+          packet[34, 2].unpack('n').first == 54 && packet[44, 4].bytes.join('.') == ip
+        number = packet.getbyte(36)
+        return if @lan && (@lan[:ip] == ip || !@lan[:subnet].include?(ip))
+        if number.between?(1, 6) && packet[12, 20].match?(/\A(?:CDJ|XDJ)-/)
+          unless @lan
+            @lan = self.class.interface_for(ip)
+            return unless @lan
+            # macOS can otherwise route 169.254 broadcasts through Wi-Fi.
+            @status.setsockopt(Socket::IPPROTO_IP, 25, @lan[:index]) if RUBY_PLATFORM.include?('darwin') # IP_BOUND_IF
+            @next_announce = time + 1.6
+          end
+          @last_deck = time
+        end
+        return if !@lan && @peers.size >= 64 && !@peers.key?(ip)
+        @peers[ip] = [number, time]
+        if @number == number
+          @number = @source = nil
+          @next_announce = time + 1.6
+        end
+      end
+
+      def report(packet, ip, time)
+        return unless @number && packet.bytesize.between?(208, 512) &&
+          packet.start_with?(MAGIC) && packet.getbyte(10) == 0x0a &&
+          packet[34, 2].unpack('n').first == packet.bytesize - 36
+        player = packet.getbyte(33)
+        return unless player.between?(1, 6) && packet.getbyte(36) == player && @peers[ip]&.first == player
+        key = [ip, player]
+        flags = packet.getbyte(0x89)
+        master = (flags & 0x20) != 0 && !packet.getbyte(0x9f).between?(1, 6)
+        track_id = packet[0x2c, 4].unpack('N').first
+        position = packet[0xa0, 4].unpack('N').first
+        tempo = packet[0x92, 2].unpack('n').first
+        pitch = packet[0x8c, 4].unpack('N').first & 0xffffff
+        bpm = tempo * pitch / 104857600.0
+        device = {
+          player: player, playing: (flags & 0x40) != 0, synced: (flags & 0x10) != 0,
+          sourcePlayer: packet.getbyte(0x28), slot: packet.getbyte(0x29),
+          trackId: track_id.between?(1, 0xfffffffe) ? track_id : nil,
+          trackNumber: packet[0x32, 2].unpack('n').first,
+          trackBeat: position.between?(1, 0xfffffffe) ? position : nil,
+          bpm: tempo != 65_535 && bpm.between?(30, 300) ? bpm.round(2) : nil
+        }
+        @decks[ip] = { device: device, updated: time, master: master }
+        if master
+          return if @source && @source != key && time - @last_master < 0.3
+          @source = key
+          @last_master = time
+        elsif @source == key
+          # A new master may have reported first during this handoff.
+          successor = @decks.select { |_, deck| deck[:master] && time - deck[:updated] < 0.3 }.max_by { |_, deck| deck[:updated] }
+          @source = successor && [successor.first, successor.last[:device][:player]]
+          @last_master = successor.last[:updated] if successor
+        end
+      end
+
+      def drain(socket, time)
+        64.times do
+          item = socket.recvfrom_nonblock(2048, exception: false)
+          break if item == :wait_readable
+          yield item[0], item[1][3], time
+        end
+      end
+
+      def tick(time)
+        drain(@discovery, time) { |packet, ip, stamp| discover(packet, ip, stamp) }
+        @peers.delete_if { |_, entry| time - entry.last > 5 }
+        if @lan && time - @last_deck > 5
+          @lan = @number = @source = nil
+          @peers.clear
+          @decks.clear
+        end
+        if @lan && time >= @next_announce
+          occupied = @peers.values.map(&:first)
+          @number ||= (7..15).find { |id| !occupied.include?(id) }
+          raise IOError, 'Keine freie Pro-DJ-Link-Nummer für NullLight.' unless @number
+          @status.send(self.class.announcement(@lan, @number), 0, @lan[:broadcast], 50_000)
+          @next_announce = time + 1.5
+        end
+        drain(@status, time) { |packet, ip, stamp| report(packet, ip, stamp) }
+        @decks.delete_if { |ip, state| time - state[:updated] >= 1.5 || @peers[ip]&.first != state[:device][:player] }
+        @source = nil if @source && (time - @last_master >= 1.5 || @peers[@source.first]&.first != @source.last)
+      end
+    end
+
     def initialize
       @lock = Mutex.new
       @sequence = 0
+      @pending_beats = {}
       @error = nil
     end
 
@@ -45,64 +199,151 @@ module ArtNet
     end
 
     def status_unlocked
-      { enabled: !!@socket, connected: !!(@socket && @last && now - @last < 3),
-        sequence: @sequence, selectedPlayer: @player || 0, device: @device, error: @error }
+      age = @last && now - @last
+      { enabled: !!@socket, connected: !!(@socket && age && age < 3),
+        sequence: @sequence, selectedPlayer: @player || 'master', device: @device, error: @error,
+        masterPlayer: @link&.source&.last, players: @link&.players || [], decks: @link&.decks || [],
+        linkInterface: @link&.lan&.fetch(:ip), beatAgeMs: age && (age * 1000).round }
     end
 
     def enable(input)
       player = input.fetch('player')
-      raise ArgumentError, 'Player muss zwischen 0 (erster aktiver Player) und 6 liegen.' unless player.is_a?(Integer) && player.between?(0, 6)
+      unless player == 'master' || (player.is_a?(Integer) && player.between?(0, 6))
+        raise ArgumentError, 'Bitte Tempo-Master, ersten aktiven Player oder Player 1 bis 6 wählen.'
+      end
       @lock.synchronize do
-        @socket.close if @socket
-        @socket = nil
-        @last = @device = nil
-        @error = nil
+        close_sockets
         @player = player
-        socket = UDPSocket.new
+        @error = nil
         begin
-          socket.bind('0.0.0.0', 50_001)
-          @socket = socket
-        rescue SystemCallError
-          socket.close
-          raise
+          @socket = UDPSocket.new
+          @socket.bind('0.0.0.0', 50_001)
+          @link = MasterLink.new if player == 'master'
+        rescue SystemCallError, IOError => error
+          close_sockets
+          raise ArgumentError, "Pro DJ Link kann UDP-Port #{player == 'master' ? '50000–50002' : '50001'} nicht öffnen: #{error.message}"
         end
         status_unlocked
       end
     end
 
+    def close_sockets
+      @socket.close if @socket && !@socket.closed?
+      @link&.close
+      @socket = @link = @last = @device = nil
+      @pending_beats.clear
+    end
+
     def stop
       @lock.synchronize do
-        @socket.close if @socket
-        @socket = nil
-        @last = @device = nil
+        close_sockets
+        @error = nil
         status_unlocked
       end
     end
 
-    def receive(packet, ip)
+    def receive(packet, ip, time = now)
       value = DJLink.parse(packet)
-      return unless value && (@player == 0 || @player == value[:player])
-      # Lock to one IP/player while its beat stream is alive; never mix two decks.
-      return if @last && now - @last < 3 && @device && [@device[:ip], @device[:player]] != [ip, value[:player]]
-      return if @last && now - @last < 0.08
-      @last = now
+      return unless value
+      if @link
+        if @link.source != [ip, value[:player]]
+          @pending_beats[value[:player]] = [packet, ip, time] if @link.players.include?(value[:player])
+          return
+        end
+        # Two synced decks may report the same pulse either side of a handoff.
+        return if @last && time - @last < 30.0 / value[:bpm]
+      else
+        return unless @player == 0 || @player == value[:player]
+        return if @last && time - @last < 3 && @device && [@device[:ip], @device[:player]] != [ip, value[:player]]
+      end
+      return if @last && time - @last < 0.08
+      @last = time
       @device = value.merge(ip: ip)
       @sequence += 1
     end
 
     def tick
       @lock.synchronize do
-        return unless @socket
+        return false unless @socket
+        if @link
+          previous = @link.source
+          @link.tick(now)
+          if @link.source && @link.source != previous
+            # A beat can precede the new deck’s first unicast master report.
+            queued = @pending_beats.delete(@link.source.last)
+            if queued && queued[1] == @link.source.first && now - queued[2] < 0.18
+              receive(queued[0], queued[1], queued[2])
+            end
+          end
+        end
         64.times do
           incoming = @socket.recvfrom_nonblock(2048, exception: false)
           break if incoming == :wait_readable
           packet, peer = incoming
           receive(packet, peer[3])
         end
+        true
       rescue SystemCallError, IOError => error
-        @socket.close if @socket && !@socket.closed?
-        @socket = nil
+        close_sockets
         @error = "Pro DJ Link unterbrochen: #{error.message}"
+      end
+    end
+  end
+
+  # The Mac build embeds the standalone page in the existing update payload.
+  VISUAL_PAGE = nil
+  class VisualServer
+    def initialize(page_path, dj)
+      @path = File.join(File.dirname(page_path), 'Bounce.html')
+      @dj = dj
+      @lock = Mutex.new
+    end
+
+    def status
+      @lock.synchronize { { url: @url } }
+    end
+
+    def start(ip)
+      raise ArgumentError, 'Lokale Netzwerkadresse auswählen.' unless ArtNet.interfaces.any? { |item| item[:ip] == ip }
+      @lock.synchronize do
+        return { url: @url } if @url
+        page = VISUAL_PAGE || File.binread(@path)
+        key = SecureRandom.hex(24)
+        server = WEBrick::HTTPServer.new(BindAddress: ip, Port: 0, RequestTimeout: 4, MaxClients: 16,
+                                         Logger: WEBrick::Log.new(File::NULL), AccessLog: [])
+        host = "#{ip}:#{server.listeners.first.addr[1]}"
+        server.mount_proc('/') do |request, response|
+          response['Cache-Control'] = 'no-store'
+          response['Referrer-Policy'] = 'no-referrer'
+          response['Content-Security-Policy'] = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'"
+          response.status = 404
+          next unless request.request_method == 'GET' && request['host'] == host
+          if request.path == '/' && request.query['key'] == key
+            response.status = 200
+            response['Content-Type'] = 'text/html; charset=utf-8'
+            response.body = page
+          elsif request.path == '/beat' && request['x-visual-key'] == key
+            clock = @dj.status
+            response.status = 200
+            response['Content-Type'] = 'application/json'
+            response.body = JSON.generate(connected: clock[:connected], sequence: clock[:sequence],
+                                          age: clock[:beatAgeMs], player: clock.dig(:device, :player),
+                                          bpm: clock.dig(:device, :bpm))
+          end
+        end
+        @server = server
+        @thread = Thread.new { server.start }
+        @url = "http://#{host}/?key=#{key}"
+        { url: @url }
+      end
+    end
+
+    def stop
+      @lock.synchronize do
+        @server&.shutdown
+        @thread&.join
+        @thread = @server = @url = nil
+        { url: nil }
       end
     end
   end
@@ -550,6 +791,7 @@ module ArtNet
   def self.run(page_path, bind: '127.0.0.1', port: 49365, token: SecureRandom.hex(32), platform: 'mac', ola: nil)
     sender = Sender.new(ola: ola)
     dj = DJLink.new
+    visuals = VisualServer.new(page_path, dj)
     control = RemoteControl.new
     scene_ai = NullLightSceneAI.new
     bundle_resources = ENV['NULLLIGHT_BUNDLE_RESOURCES'] || File.dirname(page_path)
@@ -609,7 +851,7 @@ module ArtNet
           next
         end
         if request.path == '/api/status' && request.request_method == 'GET'
-          response.body = JSON.generate(sender.status.merge(interfaces: interfaces, platform: platform, dj: dj.status, update: update_status.call))
+          response.body = JSON.generate(sender.status.merge(interfaces: interfaces, platform: platform, dj: dj.status, visuals: visuals.status, update: update_status.call))
           next
         end
         limit = case request.path
@@ -629,6 +871,8 @@ module ArtNet
                  when '/api/mapping' then sender.set_mapping(input.fetch('mapping'))
                  when '/api/dj/enable' then dj.enable(input)
                  when '/api/dj/stop' then dj.stop
+                 when '/api/visuals/start' then visuals.start(input.fetch('ip'))
+                 when '/api/visuals/stop' then visuals.stop
                  when '/api/control/poll' then control.poll(input, output_enabled: sender.status[:enabled])
                  when '/api/control' then control.command(input, output_enabled: sender.status[:enabled])
                  when '/api/ai/config'
@@ -666,8 +910,12 @@ module ArtNet
           break
         end
         sender.tick
-        dj.tick
         sleep(1.0 / 30)
+      end
+    end
+    beat_worker = Thread.new do
+      while running
+        sleep(dj.tick ? 0.005 : 0.1)
       end
     end
     %w[TERM INT].each { |signal| trap(signal) { server.shutdown } }
@@ -678,6 +926,8 @@ module ArtNet
     ensure
       running = false
       worker.join
+      beat_worker.join
+      visuals.stop
       sender.stop
       dj.stop
     end
